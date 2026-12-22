@@ -1,0 +1,34 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crear nueva contraseña · UTIPEC</title>
+  <link rel="stylesheet" href="{% static 'contabilidad/css/figma_theme.css' %}?v=20261221-auth-recovery">
+</head>
+<body class="auth-recovery-page">
+  <main class="auth-recovery-card">
+    <div class="auth-recovery-brand"><img src="{% static 'contabilidad/img/utipec-mark.png' %}" alt=""> <strong>UTIPEC</strong></div>
+    {% if invalido %}
+      <div class="auth-recovery-icon error">!</div>
+      <h1>Enlace no válido</h1>
+      <p>Este enlace venció, ya fue utilizado o no es válido. Solicita uno nuevo para continuar.</p>
+      <a class="auth-recovery-button" href="{% url 'recuperar_contrasena' %}">Solicitar otro enlace</a>
+    {% else %}
+      <div class="auth-recovery-icon success">✓</div>
+      <h1>Crea tu nueva contraseña</h1>
+      <p>Usa al menos 8 caracteres. Después podrás iniciar sesión normalmente.</p>
+      {% if error %}<div class="auth-recovery-error">{{ error }}</div>{% endif %}
+      <form method="post">
+        {% csrf_token %}
+        <label for="password_nueva">Nueva contraseña</label>
+        <input id="password_nueva" type="password" name="password_nueva" minlength="8" autocomplete="new-password" required autofocus>
+        <label for="password_confirmacion">Confirmar contraseña</label>
+        <input id="password_confirmacion" type="password" name="password_confirmacion" minlength="8" autocomplete="new-password" required>
+        <button class="auth-recovery-button" type="submit">Guardar nueva contraseña</button>
+      </form>
+    {% endif %}
+  </main>
+</body>
+</html>

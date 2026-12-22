@@ -1,0 +1,45 @@
+{% extends "contabilidad/base_layout.html" %}
+{% load static %}
+{% block title %}Mis consumos{% endblock %}
+
+{% block content %}
+<section class="mis-consumos-page">
+  <div class="page-title">
+    <h1>Mis consumos recientes</h1>
+    <p>Consulta el estado de tus registros y sus soportes</p>
+  </div>
+  <hr class="rule">
+
+  <div class="kpi-grid consumos-summary">
+    <div class="kpi"><span>Registrados</span><strong>{{ total_registrados }}</strong></div>
+    <div class="kpi kpi--pendiente"><span>Pendientes</span><strong>{{ total_pendientes }}</strong></div>
+    <div class="kpi kpi--aprobado"><span>Aprobados</span><strong>{{ total_aprobados }}</strong></div>
+    <div class="kpi kpi--rechazado"><span>Rechazados</span><strong>{{ total_rechazados }}</strong></div>
+  </div>
+
+  <div class="card table-wrap consumos-card">
+    <table class="table consumos-table">
+      <thead>
+        <tr><th>ID consumo</th><th>Fecha</th><th>Proveedor</th><th>Valor</th><th>Estado</th></tr>
+      </thead>
+      <tbody>
+      {% for c in consumos %}
+        <tr>
+          <td><strong>CONS-{{ c.id|stringformat:"05d" }}</strong></td>
+          <td>{{ c.fecha_emision|date:"d/m/y" }}</td>
+          <td>{{ c.nombre_proveedor }}</td>
+          <td class="num">${{ c.valor_total|floatformat:"0g" }}</td>
+          <td><span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="empty-state">Todavía no has registrado consumos.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="actions-row consumos-actions">
+    <a class="btn btn-sky" href="{% url 'panel_campo' %}" aria-label="Ir al formulario principal de Gestión de Consumos">Registrar nuevo consumo</a>
+  </div>
+</section>
+{% endblock %}

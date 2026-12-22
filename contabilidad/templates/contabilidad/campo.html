@@ -1,0 +1,257 @@
+{% extends "contabilidad/base_layout.html" %}
+{% load static %}
+{% block title %}Funcionario{% endblock %}
+
+{% block content %}
+
+<!-- ============ INICIO: KPIs + Registrar + Recientes ============ -->
+<section class="vista activa" id="vista-inicio">
+  <div class="page-title">
+    <h1>Bienvenido, {{ usuario.nombre }}</h1>
+    <p>Registra tus consumos y carga tus soportes</p>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi kpi--pendiente"><span>Pendientes</span><strong>{{ total_pendientes }}</strong><a href="{% url 'mis_consumos' %}">consumos</a></div>
+    <div class="kpi kpi--aprobado"><span>Aprobados</span><strong>{{ total_aprobados }}</strong><a href="{% url 'mis_consumos' %}">consumos</a></div>
+    <div class="kpi kpi--rechazado"><span>Rechazados</span><strong>{{ total_rechazados }}</strong><a href="{% url 'mis_consumos' %}">consumos</a></div>
+    <div class="kpi"><span>Registrados</span><strong>{{ total_registrados }}</strong><a href="#historial" data-target="historial">ver historial</a></div>
+  </div>
+
+  <h2 class="h-section">Registrar nuevo consumo</h2>
+  <hr class="rule">
+  <p class="sub-sky">Información del consumo</p>
+
+  <form id="form-consumo" class="card" method="post" enctype="multipart/form-data" data-previos="{% if datos_previos %}1{% endif %}" data-iva-rate="0.19" data-rete-rate="0.025" data-hipoconsumo-rate="0.08" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="accion_guardar" value="nuevo">
+    <input type="hidden" name="modo_envio" id="modo-envio" value="legalizar">
+
+    <p class="sub-sky form-subtitle">Datos del anticipo</p>
+    <div class="form-grid">
+      <div class="field"><label for="f-compania">Compañía</label><input id="f-compania" name="compania" placeholder="Nombre de la compañía" value="{{ datos_previos.compania }}"></div>
+      <div class="field"><label for="f-responsable">Responsable</label><input id="f-responsable" name="responsable" value="{{ datos_previos.responsable|default:usuario.nombre_completo }}"></div>
+      <div class="field"><label for="f-cargo">Cargo</label><input id="f-cargo" name="cargo" placeholder="Cargo del responsable" value="{{ datos_previos.cargo }}"></div>
+      <div class="field"><label for="f-cc">C.C. No.</label><input id="f-cc" name="identificacion_responsable" placeholder="Número de identificación" value="{{ datos_previos.identificacion_responsable|default:usuario.identificacion }}"></div>
+      <div class="field"><label for="f-area">Área</label><input id="f-area" name="area" placeholder="Área solicitante" value="{{ datos_previos.area }}"></div>
+      <div class="field"><label for="f-punto">Punto de atención</label><input id="f-punto" name="punto_atencion" placeholder="Ej: Bogotá" value="{{ datos_previos.punto_atencion }}"></div>
+      <div class="field"><label for="f-fecha">Fecha entrega del anticipo *</label><input id="f-fecha" name="fecha_emision" type="date" value="{{ datos_previos.fecha_emision }}" required></div>
+      <div class="field"><label for="f-fecha-legalizacion">Fecha legalización del anticipo</label><input id="f-fecha-legalizacion" name="fecha_legalizacion" type="date" value="{{ datos_previos.fecha_legalizacion }}"></div>
+    </div>
+
+    <p class="sub-sky form-subtitle">Anticipos recibidos</p>
+    <div class="form-grid">
+      <div class="field"><label for="f-saldo-anterior">Saldo en efectivo mes anterior</label><input id="f-saldo-anterior" name="saldo_efectivo_anterior" type="number" min="0" step="0.01" value="{{ datos_previos.saldo_efectivo_anterior }}"></div>
+      <div class="field"><label for="f-compras">Compras</label><input id="f-compras" name="compras_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.compras_anticipo }}"></div>
+      <div class="field"><label for="f-retiro">Retiro</label><input id="f-retiro" name="retiro_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.retiro_anticipo }}"></div>
+      <div class="field"><label for="f-total-anticipo">Total anticipo recibido</label><input id="f-total-anticipo" name="total_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.total_anticipo }}"></div>
+    </div>
+
+    <p class="sub-sky form-subtitle">Detalle de la legalización</p>
+    <div class="form-grid">
+      <div class="field"><label for="f-num">No. documento *</label><input id="f-num" name="numero_factura" placeholder="Ej: FE123456" value="{{ datos_previos.numero_factura }}" required></div>
+      <div class="field"><label for="f-nit">NIT / CC del proveedor *</label><input id="f-nit" name="nit_proveedor" placeholder="Ej: 900.123.456-7" value="{{ datos_previos.nit_proveedor }}" required></div>
+      <div class="field"><label for="f-prov">Razón social *</label><input id="f-prov" name="nombre_proveedor" placeholder="Ej: Servicios S.A.S" value="{{ datos_previos.nombre_proveedor }}" required></div>
+      <div class="field"><label for="f-descripcion">Descripción</label><input id="f-descripcion" name="descripcion" placeholder="Descripción del gasto" value="{{ datos_previos.descripcion }}"></div>
+      <div class="field"><label for="f-pago">Forma de pago</label><select id="f-pago" name="forma_pago"><option value="">Selecciona…</option><option value="tarjeta" {% if datos_previos.forma_pago == 'tarjeta' %}selected{% endif %}>Tarjeta</option><option value="efectivo" {% if datos_previos.forma_pago == 'efectivo' %}selected{% endif %}>Efectivo</option></select></div>
+      <div class="field"><label for="f-val">Valor factura *</label><input id="f-val" name="valor_total" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej: 10101" value="{{ datos_previos.valor_total }}" required></div>
+      <div class="field calculated-field"><label for="f-iva">IVA <small>(19% calculado)</small></label><input id="f-iva" name="iva" type="number" min="0" step="0.01" value="{{ datos_previos.iva }}" readonly aria-readonly="true"><small class="calculation-help">Se calcula sobre el valor de la factura.</small></div>
+      <div class="field calculated-field"><label for="f-retencion">Retención en la fuente <small>(2,5% calculado)</small></label><input id="f-retencion" name="retencion_fuente" type="number" min="0" step="0.01" value="{{ datos_previos.retencion_fuente }}" readonly aria-readonly="true"><small class="calculation-help">Descuento aplicado al pago.</small></div>
+      <div class="field calculated-field"><label for="f-hipoconsumo">Hipoconsumo <small>(8% calculado)</small></label><input id="f-hipoconsumo" name="hipoconsumo" type="number" min="0" step="0.01" value="{{ datos_previos.hipoconsumo }}" readonly aria-readonly="true"><small class="calculation-help">Impuesto calculado sobre el valor de la factura.</small></div>
+      <div class="field calculated-field"><label for="f-cancelado">Valor cancelado</label><input id="f-cancelado" name="valor_cancelado" type="number" min="0" step="0.01" value="{{ datos_previos.valor_cancelado }}" readonly aria-readonly="true"><small class="calculation-help">Factura + IVA + hipoconsumo - retenciÃ³n.</small></div>
+      <div class="field"><label for="f-concepto">Concepto o cuenta del gasto *</label><select id="f-concepto" name="concepto_id" required><option value="">Selecciona…</option>{% for c in conceptos %}<option value="{{ c.id }}" {% if datos_previos.concepto_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.cuenta_helisa }} · {{ c.nombre }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="f-centro">Centro de costo *</label><select id="f-centro" name="centro_costo_id" required><option value="">Selecciona…</option>{% for c in centros %}<option value="{{ c.id }}" {% if datos_previos.centro_costo_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}</select></div>
+    </div>
+
+    {% if requiere_excepcion %}
+    <div class="ext-box" style="margin-top:14px">
+      <label class="check" style="color:var(--ink);font-weight:600">
+        <input type="checkbox" name="es_extemporaneo" value="true" checked> Solicitar excepción por carga extemporánea
+      </label>
+      <div class="field" style="margin-top:8px">
+        <label for="f-just">Justificación *</label>
+        <textarea id="f-just" name="justificacion_extemporanea" required>{{ datos_previos.justificacion_extemporanea }}</textarea>
+      </div>
+      <small>El administrador revisará tu solicitud. Vuelve a adjuntar el soporte antes de enviar.</small>
+    </div>
+    {% endif %}
+
+    <div style="margin-top:16px">
+      <div class="dropzone" tabindex="0" role="button" aria-label="Adjuntar o arrastrar soporte">
+        <svg class="icon" style="width:36px;height:36px;color:var(--slate)"><use href="#i-clip"/></svg>
+        <b>Arrastra y suelta tu archivo aquí</b>
+        <small>PDF, JPG, PNG, XML · máx. 10 MB</small>
+        <input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png,.xml,image/*">
+        <div class="dz-actions">
+          <button type="button" class="btn btn-sky" id="btn-seleccionar-archivo">Seleccionar archivo</button>
+          <button type="button" class="btn btn-outline" id="btn-abrir-camara">Usar cámara</button>
+        </div>
+      </div>
+
+      <input type="file" id="input-camara-movil" accept="image/*" capture="environment" hidden>
+
+      <div class="camera-panel" id="panel-camara" hidden>
+        <div class="camera-stage">
+          <video id="video-camara" autoplay playsinline muted></video>
+          <canvas id="canvas-camara" hidden></canvas>
+        </div>
+        <div class="camera-controls">
+          <button type="button" class="btn btn-ghost" id="btn-cancelar-camara">Cancelar</button>
+          <button type="button" class="btn btn-green" id="btn-capturar-foto">Capturar soporte</button>
+        </div>
+      </div>
+
+      <div class="dz-file"></div>
+    </div>
+
+    <div class="alert-soft info">
+      <svg class="icon"><use href="#i-bell"/></svg>
+      <span><b>Recuerda:</b> debes registrar tus consumos dentro del tiempo límite establecido. Si el contador rechaza el soporte, podrás subsanarlo desde “Mis consumos”.</span>
+    </div>
+
+    <div class="legalizacion-save">
+      <button type="submit" class="btn btn-sky" data-modo="guardar" style="min-width:220px;padding:12px 20px">Guardar consumo</button>
+    </div>
+
+    <div class="legalizacion-bar">
+      <label class="check">
+        <input type="checkbox" name="confirmo" id="f-confirmo">
+        <span>Confirmo que la información enviada es veraz</span>
+      </label>
+      <div class="actions-row" style="margin:0">
+        <button type="submit" class="btn btn-outline" data-modo="otro">Registrar y cargar otro</button>
+        <button type="submit" class="btn btn-navy" data-modo="legalizar">Enviar legalización →</button>
+      </div>
+    </div>
+  </form>
+
+</section>
+
+<!-- ============ MIS CONSUMOS (subsanar rechazados · HU-005) ============ -->
+<section class="vista" id="vista-mis-consumos">
+  <div class="page-title"><h1>Mis consumos</h1><p>Consulta el estado de cada registro y corrige los rechazados</p></div>
+  <hr class="rule">
+  <div class="card table-wrap" style="padding:0">
+    <table class="table">
+      <thead><tr><th>ID</th><th>N.º factura</th><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th>Valor</th><th>Estado</th><th>Acción</th></tr></thead>
+      <tbody>
+      {% for c in consumos %}
+        <tr>
+          <td>#{{ c.id }}</td>
+          <td>{{ c.numero_factura }}</td>
+          <td>{{ c.fecha_emision|date:"d/m/Y" }}</td>
+          <td>{{ c.nombre_proveedor }}</td>
+          <td>{{ c.concepto.nombre }}</td>
+          <td class="num">${{ c.valor_total|floatformat:"0g" }}</td>
+          <td>
+            <span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span>
+            {% if c.estado == 'RECHAZADO' and c.motivo_rechazo %}<span class="motivo-inline">{{ c.motivo_rechazo }}</span>{% endif %}
+          </td>
+          <td>
+            {% if c.estado == 'RECHAZADO' %}
+              <button type="button" class="btn btn-red" style="padding:4px 12px" data-subsanar
+                data-id="{{ c.id }}" data-motivo="{{ c.motivo_rechazo|default:'' }}"
+                data-fecha_emision="{{ c.fecha_emision|date:'Y-m-d' }}" data-numero_factura="{{ c.numero_factura }}"
+                data-nit_proveedor="{{ c.nit_proveedor }}" data-nombre_proveedor="{{ c.nombre_proveedor }}"
+                data-concepto_id="{{ c.concepto_id }}" data-centro_costo_id="{{ c.centro_costo_id }}"
+                data-valor_total="{{ c.valor_total|stringformat:'s' }}">Subsanar</button>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:22px">No hay consumos registrados.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ HISTORIAL ============ -->
+<section class="vista" id="vista-historial">
+  <div class="page-title"><h1>Historial</h1><p>Registro de actividades</p></div>
+  <hr class="rule">
+  <div class="timeline">
+    {% for l in historial %}
+      {% ifchanged l.fecha_hora|date:"Y-m-d" %}<h4>{{ l.fecha_hora|date:"d/m/Y" }}</h4>{% endifchanged %}
+      <div class="t-item">
+        <span class="ico"><svg class="icon"><use href="#i-clock"/></svg></span>
+        <div><b>{{ l.accion }}</b><small>{{ l.detalle }}</small></div>
+        <time>{{ l.fecha_hora|time:"H:i" }}</time>
+      </div>
+    {% empty %}
+      <p class="sub-sky">Todavía no hay actividad. Tus registros y correcciones aparecerán aquí.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- ============ NOTIFICACIONES ============ -->
+<section class="vista" id="vista-notificaciones">
+  <div class="page-title"><h1>Notificaciones</h1><p>Mensajes del administrador y del contador</p></div>
+  <hr class="rule">
+  <ul class="notif">
+    {% for n in notificaciones %}
+      <li class="{% if not n.leida %}nueva{% endif %}">
+        <b>{{ n.titulo }}</b>
+        <time>hace {{ n.fecha_creacion|timesince }}</time>
+        <p>{{ n.mensaje }}</p>
+      </li>
+    {% empty %}
+      <li style="display:block;color:var(--muted)">No tienes notificaciones.</li>
+    {% endfor %}
+  </ul>
+</section>
+
+<!-- ============ PERFIL ============ -->
+<section class="vista" id="vista-perfil">
+  <div class="perfil">
+    <div class="perfil-head">
+      <div class="avatar">{{ usuario.iniciales }}</div>
+      <h2>{{ usuario.nombre_completo }}</h2><small>{{ usuario.rol_label }}</small>
+    </div>
+    <form class="perfil-body" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="accion_guardar" value="actualizar_perfil">
+      <h3>INFORMACIÓN PERSONAL</h3>
+      <div class="row-edit"><svg class="icon"><use href="#i-user"/></svg><input name="nombre_completo" value="{{ usuario.nombre_completo }}" aria-label="Nombre completo" required><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-mail"/></svg><input name="correo" type="email" value="{{ usuario.correo }}" aria-label="Correo" required><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-user"/></svg><input name="telefono" value="{{ usuario.telefono|default:'' }}" placeholder="Teléfono" aria-label="Teléfono"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-lock"/></svg><input name="password_antigua" type="password" placeholder="Contraseña antigua" autocomplete="current-password"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-lock"/></svg><input name="password_nueva" type="password" placeholder="Nueva contraseña" autocomplete="new-password"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <h3 style="margin-top:18px">Dirección</h3>
+      <div class="row-edit"><svg class="icon"><use href="#i-pin"/></svg><input name="direccion" value="{{ usuario.direccion|default:'' }}" placeholder="Dirección" aria-label="Dirección"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-pin"/></svg><input name="lugar_trabajo" value="{{ usuario.lugar_trabajo|default:'' }}" placeholder="Lugar de trabajo" aria-label="Lugar de trabajo"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <button class="btn btn-green btn-block btn-lg" type="submit" style="margin-top:18px">Actualizar</button>
+    </form>
+  </div>
+</section>
+{% endblock %}
+
+{% block modals %}
+<div class="modal" id="modal-subsanar" role="dialog" aria-modal="true" aria-labelledby="t-sub">
+  <div class="modal-box">
+    <h3 id="t-sub">Subsanar consumo rechazado</h3>
+    <p class="sub">Corrige los datos y, si hace falta, adjunta un soporte nuevo.</p>
+    <div class="motivo"><b>Motivo:</b> <span data-motivo></span></div>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <input type="hidden" name="accion_guardar" value="subsanar"><input type="hidden" name="consumo_id">
+      <div class="form-grid">
+        <div class="field"><label>Concepto de gasto</label><select name="concepto_id" required>{% for c in conceptos %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Centro de costo</label><select name="centro_costo_id" required>{% for c in centros %}<option value="{{ c.id }}">{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Fecha de emisión</label><input type="date" name="fecha_emision" required></div>
+        <div class="field"><label>N.º de factura</label><input name="numero_factura" required></div>
+        <div class="field"><label>NIT del proveedor</label><input name="nit_proveedor" required></div>
+        <div class="field"><label>Nombre del proveedor</label><input name="nombre_proveedor" required></div>
+        <div class="field"><label>Valor total</label><input name="valor_total" type="number" step="0.01" required></div>
+        <div class="field"><label>Nuevo soporte (opcional)</label><input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png,.xml"></div>
+      </div>
+      <div class="actions-row">
+        <button type="button" class="btn btn-ghost" data-modal-close>Cancelar</button>
+        <button class="btn btn-navy" type="submit">Reenviar a revisión</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'contabilidad/js/campo_actions.js' %}?v=20261221-calculos-v2"></script>{% endblock %}

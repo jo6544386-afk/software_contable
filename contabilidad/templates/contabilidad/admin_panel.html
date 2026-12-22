@@ -1,0 +1,279 @@
+{% extends 'contabilidad/base_layout.html' %}
+{% block title %}Dashboard Administrativo - UTIPEC{% endblock %}
+
+{% block menu_lateral %}
+    <li><a class="activo" onclick="mostrarSeccion('sec-dashboard', this)">📊 Dashboard administrativo</a></li>
+    <li><a onclick="mostrarSeccion('sec-crear-usuario', this)">👤 Crear usuario</a></li>
+    <li><a onclick="mostrarSeccion('sec-tiempos', this)">⏱ Administración de tiempos</a></li>
+    <li><a onclick="mostrarSeccion('sec-reportes', this)">📈 Panel de reportes</a></li>
+    <li><a onclick="mostrarSeccion('sec-auditoria', this)">📜 Historial del sistema</a></li>
+{% endblock %}
+
+{% block content %}
+<div id="admin-section-state" data-section="{{ seccion_inicial }}" hidden></div>
+<div id="sec-dashboard" class="seccion-panel admin-dashboard {% if seccion_inicial == 'sec-dashboard' %}activa{% endif %}">
+    <div class="admin-dashboard-hero">
+        <div><span class="admin-dashboard-kicker">CENTRO DE ADMINISTRACIÓN</span><h1>Dashboard administrativo</h1><p>Una vista general para controlar cargas, presupuesto y actividad del equipo.</p></div>
+        <div class="admin-hero-badge"><span></span>Sistema operativo</div>
+    </div>
+    <div class="admin-dashboard-kpis">
+        <div class="admin-kpi admin-kpi-blue"><span>Total de cargas</span><strong>{{ total_cargas }}</strong><small>Registros en el sistema</small><svg class="icon"><use href="#i-list"></use></svg></div>
+        <div class="admin-kpi admin-kpi-orange"><span>Pendientes</span><strong>{{ cargas_pendientes }}</strong><small>Requieren revisiÃ³n</small><svg class="icon"><use href="#i-clock"></use></svg></div>
+        <div class="admin-kpi admin-kpi-green"><span>Presupuesto global</span><strong>${{ presupuesto_total }}</strong><small>Valor asignado</small><svg class="icon"><use href="#i-chart"></use></svg></div>
+        <div class="admin-kpi admin-kpi-navy"><span>Total ejecutado</span><strong>${{ total_ejecutado }}</strong><small>Consumos aprobados</small><svg class="icon"><use href="#i-check"></use></svg></div>
+    </div>
+
+    <div class="card admin-recent-card">
+        <div class="admin-section-card-header">
+            <div><span class="admin-mini-label">ACTIVIDAD RECIENTE</span><h2>Usuarios en campo</h2><p>Consulta el estado y administra el acceso de los funcionarios registrados.</p></div>
+            <button type="button" class="btn btn-primary" onclick="mostrarSeccion('sec-crear-usuario', null)"><svg class="icon"><use href="#i-user"></use></svg>Nuevo usuario</button>
+        </div>
+        <div class="admin-recent-table-wrap"><table class="admin-dashboard-table">
+            <thead><tr><th>Nombre</th><th>Documento</th><th>Correo</th><th>Teléfono</th><th>Estado</th><th>Acción</th></tr></thead>
+            <tbody>
+                {% for u in usuarios_campo %}
+                <tr>
+                    <td>{{ u.nombre_completo }}</td><td>{{ u.identificacion }}</td><td>{{ u.correo }}</td><td>{{ u.telefono|default:"-" }}</td>
+                    <td>{% if u.activo %}Activo{% else %}Inactivo{% endif %}</td>
+                    <td>
+                        <form method="POST">
+                            {% csrf_token %}
+                            <input type="hidden" name="tipo_form" value="toggle_usuario">
+                            <input type="hidden" name="target_id" value="{{ u.id }}">
+                            <button type="submit" class="btn btn-secondary">{% if u.activo %}Inactivar{% else %}Activar{% endif %}</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+    </div>
+
+    <div class="card admin-quick-card">
+        <h3>Accesos rápidos</h3>
+        <div class="admin-quick-links">
+            <button type="button" class="btn btn-primary" onclick="mostrarSeccion('sec-crear-usuario', null)">+ Crear Usuario</button>
+            <button type="button" class="btn btn-secondary" onclick="mostrarSeccion('sec-tiempos', null)">Administración de Tiempos</button>
+            <button type="button" class="btn btn-success" onclick="mostrarSeccion('sec-reportes', null)">Panel de Reportes</button>
+            <button type="button" class="btn btn-secondary" onclick="mostrarSeccion('sec-auditoria', null)">Historial del Sistema</button>
+        </div>
+    </div>
+</div>
+
+<div id="sec-crear-usuario" class="seccion-panel admin-section-page">
+    <div class="card admin-create-card admin-user-form-card">
+        <div class="admin-card-heading">
+            <div><p class="admin-eyebrow">ADMINISTRACIÓN DE ACCESOS</p><h2>Crear usuario</h2><p>Registra un nuevo usuario y asigna el perfil que utilizará dentro de la plataforma.</p></div>
+            <span class="admin-heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg></span>
+        </div>
+        <form method="POST" class="admin-user-form">
+            {% csrf_token %}
+            <input type="hidden" name="tipo_form" value="crear_usuario">
+            <div class="admin-form-intro"><span><svg class="icon"><use href="#i-check"></use></svg> Acceso controlado</span><span><svg class="icon"><use href="#i-users"></use></svg> Perfil personalizado</span><span><svg class="icon"><use href="#i-lock"></use></svg> Datos protegidos</span></div>
+            <div class="admin-form-grid">
+                <div><label>Nombres *</label><br><input type="text" name="nombres" required style="width:100%; padding:8px;"></div>
+                <div><label>Apellidos *</label><br><input type="text" name="apellidos" required style="width:100%; padding:8px;"></div>
+                <div><label>Correo electrónico *</label><br><input type="email" name="correo" required style="width:100%; padding:8px;"></div>
+                <div><label>Documento (Cédula) *</label><br><input type="text" name="identificacion" required style="width:100%; padding:8px;"></div>
+                <div><label>Teléfono</label><br><input type="text" name="telefono" style="width:100%; padding:8px;"></div>
+                <div>
+                    <label>Rol *</label><br>
+                    <select name="rol" style="width:100%; padding:8px;">
+                        <option value="campo">Funcionario</option>
+                        <option value="asistente">Asistente Contable</option>
+                        <option value="administrador">Administrador</option>
+                    </select>
+                </div>
+                <div style="grid-column:span 2;"><label>Contraseña Temporal (si se deja vacía usa la cédula)</label><br><input type="text" name="password_temporal" value="Utipec2026" style="width:100%; padding:8px;"></div>
+            </div>
+            <div class="admin-form-actions">
+                <button type="button" class="btn btn-secondary" onclick="mostrarSeccion('sec-dashboard', null)">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Guardar usuario</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="sec-tiempos" class="seccion-panel admin-section-page">
+    <div class="card admin-table-card">
+        <div class="admin-card-heading">
+            <div><p class="admin-eyebrow">CONTROL CONTABLE</p><h2>Periodos contables</h2><p>Administra la apertura, cierre y estado de cada ciclo contable.</p></div>
+            <span class="admin-heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg></span>
+        </div>
+        <div class="admin-table-wrap"><table class="admin-table">
+            <thead><tr><th>Año</th><th>Mes</th><th>Inicio</th><th>Fin</th><th>Estado</th><th>Cambiar Estado</th></tr></thead>
+            <tbody>
+                {% for p in periodos %}
+                <tr>
+                    <td>{{ p.anio }}</td><td>{{ p.mes }}</td><td>{{ p.fecha_inicio }}</td><td>{{ p.fecha_fin }}</td>
+                    <td><span class="period-status period-{{ p.estado|lower }}">{{ p.estado }}</span></td>
+                    <td>
+                        <form method="POST" class="period-action-form">
+                            {% csrf_token %}
+                            <input type="hidden" name="tipo_form" value="periodo_cierre">
+                            <input type="hidden" name="periodo_id" value="{{ p.id }}">
+                            <select name="estado_periodo">
+                                <option value="ABIERTO" {% if p.estado == 'ABIERTO' %}selected{% endif %}>ABIERTO</option>
+                                <option value="EN_CIERRE" {% if p.estado == 'EN_CIERRE' %}selected{% endif %}>EN_CIERRE</option>
+                                <option value="CERRADO" {% if p.estado == 'CERRADO' %}selected{% endif %}>CERRADO</option>
+                            </select>
+                            <button type="submit" class="btn btn-primary">Salvar</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+    </div>
+
+    <div class="card admin-table-card">
+        <div class="admin-card-heading">
+            <div><p class="admin-eyebrow">EXCEPCIONES</p><h2>Autorización de cargas extemporáneas</h2><p>Revisa las solicitudes que requieren una decisión administrativa.</p></div>
+            <span class="admin-heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>
+        </div>
+        <div class="admin-table-wrap"><table class="admin-table">
+            <thead><tr><th>Consumo</th><th>Solicitante</th><th>Justificación</th><th>Estado</th><th>Acción</th></tr></thead>
+            <tbody>
+                {% for e in excepciones %}
+                <tr>
+                    <td>#{{ e.consumo.id }} (${{ e.consumo.valor_total }})</td>
+                    <td>{{ e.usuario_solicitante.nombre_completo }}</td>
+                    <td>{{ e.justificacion }}</td>
+                    <td><span class="exception-status exception-{{ e.estado|lower }}">{{ e.estado }}</span></td>
+                    <td>
+                        {% if e.estado == 'PENDIENTE' %}
+                        <form method="POST" class="exception-action-form">
+                            {% csrf_token %}
+                            <input type="hidden" name="tipo_form" value="resolver_excepcion">
+                            <input type="hidden" name="excepcion_id" value="{{ e.id }}">
+                            <input type="text" name="observacion_admin" placeholder="Observación">
+                            <button type="submit" name="decision" value="APROBADA" class="btn btn-success">Aprobar</button>
+                            <button type="submit" name="decision" value="DENEGADA" class="btn btn-danger">Denegar</button>
+                        </form>
+                        {% else %}{{ e.observacion_admin|default:"-" }}{% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5">No hay solicitudes extemporáneas registradas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+    </div>
+</div>
+
+<div id="sec-reportes" class="seccion-panel"
+    data-desde="{{ fecha_desde|default:'' }}"
+    data-hasta="{{ fecha_hasta|default:'' }}"
+    data-tipo="{{ tipo_reporte|default:'todos' }}">
+    <div class="reports-modern">
+        <div class="reports-heading"><div><p class="reports-eyebrow">ANÁLISIS CONTABLE</p><h2>Panel de reportes</h2><p>Consulta el rendimiento de las cargas y el comportamiento de los consumos.</p></div><span class="reports-period">{{ fecha_desde|default:'Todos los periodos' }}{% if fecha_hasta %} → {{ fecha_hasta }}{% endif %}</span></div>
+        <div class="reports-layout">
+            <div class="report-chart-card">
+                <div class="report-card-heading"><div><h3>Rendimiento de cargas mensuales</h3><small>Consumos registrados en el periodo seleccionado</small></div><span class="report-chip">Reportes</span></div>
+                <div class="report-chart"><svg id="reportChart" viewBox="0 0 620 235" role="img" aria-label="Gráfico de cargas mensuales"><defs><linearGradient id="reportArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#00AEEF" stop-opacity=".32"/><stop offset="1" stop-color="#00AEEF" stop-opacity=".02"/></linearGradient></defs><g id="reportGrid"></g><polygon id="reportAreaShape" fill="url(#reportArea)"/><polyline id="reportLine" fill="none" stroke="#00AEEF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><g id="reportPoints" fill="#fff" stroke="#00AEEF" stroke-width="2"></g></svg><div class="report-chart-labels" id="reportChartLabels"></div></div>
+            </div>
+            <aside class="report-filter-card"><h3>Filtros del reporte</h3><form method="GET"><input type="hidden" name="seccion" value="reportes"><label>Fecha desde<input type="date" name="fecha_desde" value="{{ fecha_desde }}"></label><label>Fecha hasta<input type="date" name="fecha_hasta" value="{{ fecha_hasta }}"></label><fieldset><legend>Tipo de reporte</legend><label class="report-radio"><input type="radio" name="tipo_reporte" value="todos" {% if tipo_reporte == 'todos' %}checked{% endif %}> Consolidado general</label><label class="report-radio"><input type="radio" name="tipo_reporte" value="extemporaneo" {% if tipo_reporte == 'extemporaneo' %}checked{% endif %}> Carga extemporánea</label><label class="report-radio"><input type="radio" name="tipo_reporte" value="regular" {% if tipo_reporte == 'regular' %}checked{% endif %}> Carga oportuna</label></fieldset><button type="submit" class="btn btn-primary report-filter-button">Aplicar filtros</button></form></aside>
+        </div>
+        <div class="report-kpis"><div class="report-kpi report-kpi-blue"><span>Total de cargas</span><strong>{{ total_cargas }}</strong><small>En el periodo filtrado</small></div><div class="report-kpi report-kpi-orange"><span>Cargas pendientes</span><strong>{{ cargas_pendientes }}</strong><small>Requieren revisión</small></div><div class="report-kpi report-kpi-green"><span>Cargas aprobadas</span><strong>{{ total_aprobados_reporte }}</strong><small>Listas para Helisa</small></div><div class="report-kpi report-kpi-navy"><span>Valor ejecutado</span><strong>${{ total_ejecutado }}</strong><small>Valor aprobado</small></div></div>
+    </div>
+    <div class="reportes-legacy">
+    <h2>Panel de reportes</h2>
+    <div style="display:grid; grid-template-columns:2fr 1fr; gap:18px;">
+        <div class="card">
+            <h3>Ejecución Presupuestal por Centro de Costos</h3>
+            <table>
+                <thead><tr><th>Código</th><th>Centro de Costos</th><th>Presupuesto</th></tr></thead>
+                <tbody>
+                    {% for cc in centros %}
+                    <tr><td>{{ cc.codigo }}</td><td>{{ cc.nombre }}</td><td>${{ cc.presupuesto_asignado }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <div class="kpi-grid" style="margin-top:16px;">
+                <div class="kpi"><span>Total Cargas</span><h2>{{ total_cargas }}</h2></div>
+                <div class="kpi" style="border-color:#f59e0b;"><span>Cargas Regulares</span><h2>${{ total_regular }}</h2></div>
+                <div class="kpi" style="border-color:#16a34a;"><span>Extemporáneos</span><h2>${{ total_extemp }}</h2></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <form method="GET">
+                <input type="hidden" name="seccion" value="reportes">
+                <p><label>Fecha desde</label><br><input type="date" name="fecha_desde" value="{{ fecha_desde }}" style="width:100%; padding:7px;"></p>
+                <p><label>Fecha hasta</label><br><input type="date" name="fecha_hasta" value="{{ fecha_hasta }}" style="width:100%; padding:7px;"></p>
+                <p><strong>Tipo de reporte</strong></p>
+                <label><input type="radio" name="tipo_reporte" value="todos" {% if tipo_reporte == 'todos' %}checked{% endif %}> Consolidado general</label><br>
+                <label><input type="radio" name="tipo_reporte" value="extemporaneo" {% if tipo_reporte == 'extemporaneo' %}checked{% endif %}> Extemporáneo</label><br>
+                <label><input type="radio" name="tipo_reporte" value="regular" {% if tipo_reporte == 'regular' %}checked{% endif %}> Carga regular</label><br><br>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Aplicar filtro</button>
+            </form>
+        </div>
+    </div>
+    </div>
+</div>
+
+<div id="sec-auditoria" class="seccion-panel admin-section-page">
+    <div class="card admin-audit-card">
+        <div class="admin-section-card-header"><div><span class="admin-mini-label">TRAZABILIDAD</span><h2>Historial del sistema</h2><p>Consulta las acciones realizadas dentro de la plataforma.</p></div><span class="admin-heading-icon"><svg class="icon"><use href="#i-clock"></use></svg></span></div>
+        <div class="admin-recent-table-wrap"><table class="admin-dashboard-table">
+            <thead><tr><th>Fecha y Hora</th><th>Usuario</th><th>Acción</th><th>Detalles</th><th>MB Liberados</th></tr></thead>
+            <tbody>
+                {% for a in auditoria %}
+                <tr>
+                    <td>{{ a.fecha_hora }}</td>
+                    <td>{{ a.usuario.nombre_completo }}</td>
+                    <td><strong>{{ a.accion }}</strong></td>
+                    <td>{{ a.detalle }}</td>
+                    <td>{{ a.megabytes_liberados }} MB</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5">Sin registros de auditoría todavía.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const reportLabels = JSON.parse('{{ serie_labels|escapejs }}');
+    const reportValues = JSON.parse('{{ serie_points|escapejs }}');
+    const reportSvg = document.getElementById('reportChart');
+    if (reportSvg) {
+        const grid = document.getElementById('reportGrid');
+        const line = document.getElementById('reportLine');
+        const area = document.getElementById('reportAreaShape');
+        const pointsGroup = document.getElementById('reportPoints');
+        const labels = document.getElementById('reportChartLabels');
+        const ns = 'http://www.w3.org/2000/svg';
+        const left = 34, right = 590, top = 18, bottom = 190;
+        const max = Math.max(...reportValues, 1);
+        const chartPoints = reportValues.map((value, index) => {
+            const x = reportValues.length === 1 ? (left + right) / 2 : left + index * ((right - left) / (reportValues.length - 1));
+            const y = bottom - (value / max) * (bottom - top);
+            return [x, y];
+        });
+        [0, .25, .5, .75, 1].forEach(level => {
+            const y = bottom - level * (bottom - top);
+            const gridLine = document.createElementNS(ns, 'line');
+            gridLine.setAttribute('x1', left); gridLine.setAttribute('x2', right); gridLine.setAttribute('y1', y); gridLine.setAttribute('y2', y); gridLine.setAttribute('stroke', '#E5EAF2');
+            grid.appendChild(gridLine);
+        });
+        if (chartPoints.length) {
+            const points = chartPoints.map(point => point.join(',')).join(' ');
+            line.setAttribute('points', points);
+            area.setAttribute('points', `${left},${bottom} ${points} ${right},${bottom}`);
+            chartPoints.forEach(([x, y]) => {
+                const circle = document.createElementNS(ns, 'circle');
+                circle.setAttribute('cx', x); circle.setAttribute('cy', y); circle.setAttribute('r', 4); pointsGroup.appendChild(circle);
+            });
+        }
+        reportLabels.forEach(label => { const item = document.createElement('span'); item.textContent = label; labels.appendChild(item); });
+    }
+    const secRep = document.getElementById('sec-reportes');
+    if (secRep && (secRep.dataset.desde || secRep.dataset.hasta || (secRep.dataset.tipo && secRep.dataset.tipo !== 'todos'))) {
+        mostrarSeccion('sec-reportes', null);
+    }
+</script>
+{% endblock %}

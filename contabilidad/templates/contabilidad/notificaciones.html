@@ -1,0 +1,23 @@
+{% extends "contabilidad/base_layout.html" %}
+{% load static %}
+{% block title %}Notificaciones{% endblock %}
+
+{% block content %}
+<section class="mobile-style-page notifications-page">
+  <header class="mobile-page-header">
+    <div class="mobile-header-icon"><svg class="icon"><use href="#i-bell"/></svg></div>
+    <div><h1>Notificaciones</h1><p>Mensajes del Administrador</p></div>
+  </header>
+  <div class="notification-list">
+    {% for n in notificaciones %}
+      <article class="notification-card {% if not n.leida %}notification-unread{% endif %}">
+        <span class="notification-dot" aria-hidden="true"></span>
+        <div class="notification-content"><h2>{{ n.titulo }}</h2><p>{{ n.mensaje }}</p></div>
+        <time datetime="{{ n.fecha_creacion|date:'c' }}">{{ n.fecha_creacion|timesince }} atrás</time>
+      </article>
+    {% empty %}
+      <div class="empty-panel">No tienes notificaciones.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "contabilidad/base_layout.html" %}
+{% load static %}
+{% block title %}Historial{% endblock %}
+
+{% block content %}
+<section class="mobile-style-page history-page">
+  <header class="mobile-page-header">
+    <div class="mobile-header-icon"><svg class="icon"><use href="#i-clock"/></svg></div>
+    <div><h1>Historial</h1><p>Registro de actividades</p></div>
+  </header>
+  <div class="history-list">
+    {% for grupo in grupos_historial %}
+      <h2 class="history-date">{{ grupo.etiqueta }}</h2>
+      {% for item in grupo.registros %}
+        <article class="history-card {% if 'Consumo' in item.accion %}history-card-success{% endif %}">
+          <span class="history-icon"><svg class="icon"><use href="#i-clock"/></svg></span>
+          <div class="history-content"><h3>{{ item.accion }}</h3><p>{{ item.detalle }}</p></div>
+          <time>{{ item.fecha_hora|time:'H:i' }}</time>
+        </article>
+      {% endfor %}
+    {% empty %}
+      <div class="empty-panel">Todavía no hay actividades registradas.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

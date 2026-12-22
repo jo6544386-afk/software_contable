@@ -1,0 +1,32 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recuperar contraseña · UTIPEC</title>
+  <link rel="stylesheet" href="{% static 'contabilidad/css/figma_theme.css' %}?v=20261221-auth-recovery">
+</head>
+<body class="auth-recovery-page">
+  <main class="auth-recovery-card">
+    <div class="auth-recovery-brand"><img src="{% static 'contabilidad/img/utipec-mark.png' %}" alt=""> <strong>UTIPEC</strong></div>
+    {% if enviado %}
+      <div class="auth-recovery-icon success">✓</div>
+      <h1>Revisa tu correo</h1>
+      <p>Si el correo está registrado y activo, recibirás un enlace para crear una nueva contraseña.</p>
+      <a class="auth-recovery-button" href="{% url 'login' %}">Volver al inicio de sesión</a>
+    {% else %}
+      <div class="auth-recovery-icon">✉</div>
+      <h1>Recuperar contraseña</h1>
+      <p>Escribe el correo registrado en UTIPEC y te enviaremos un enlace seguro.</p>
+      <form method="post">
+        {% csrf_token %}
+        <label for="correo">Correo electrónico</label>
+        <input id="correo" type="email" name="correo" placeholder="usuario@utipec.org" autocomplete="email" required autofocus>
+        <button class="auth-recovery-button" type="submit">Enviar enlace de recuperación</button>
+      </form>
+      <a class="auth-recovery-link" href="{% url 'login' %}">← Volver al inicio de sesión</a>
+    {% endif %}
+  </main>
+</body>
+</html>

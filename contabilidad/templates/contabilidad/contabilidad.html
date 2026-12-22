@@ -1,0 +1,335 @@
+{% extends 'contabilidad/base_layout.html' %}
+{% block title %}Bandeja Contable - UTIPEC{% endblock %}
+
+{% block menu_lateral %}
+    <li><a class="activo" onclick="mostrarSeccion('sec-bandeja', this)">📋 Bandeja de consumos</a></li>
+    <li><a onclick="mostrarSeccion('sec-usuarios-campo', this)">👷 Usuarios en campo</a></li>
+    <li><a onclick="mostrarSeccion('sec-exportar', this)">📤 Exportar a Helisa</a></li>
+{% endblock %}
+
+{% block content %}
+<div id="assistant-section-state" data-section="{{ seccion_inicial }}" hidden></div>
+{% if seccion_inicial != 'sec-exportar' %}
+<!-- SECCIÓN 1: BANDEJA DE CONSUMOS + DETALLE PARALELO (FIGMA ASISTENTE / HU-002) -->
+<div id="sec-bandeja" class="seccion-panel activa assistant-dashboard">
+    <div class="assistant-dashboard-head">
+        <div><p class="assistant-eyebrow">GESTIÓN CONTABLE</p><h1>Bandeja de consumos</h1><p>Consulta, revisa y gestiona los consumos registrados por los funcionarios en campo.</p></div>
+        <span class="assistant-live-status"><i></i> Operación activa</span>
+    </div>
+
+    <div class="card assistant-filter-card">
+        <div class="assistant-card-title"><div><h3>Filtros de búsqueda</h3><small>Encuentra rápidamente un consumo por usuario, estado o fecha.</small></div><span class="assistant-filter-mark">⌕</span></div>
+        <form method="GET" class="assistant-filters">
+            <div>
+                <label>Usuario en campo</label><br>
+                <select name="usuario" style="width:100%; padding:7px;">
+                    <option value="">Todos los usuarios</option>
+                    {% for u in usuarios_campo %}<option value="{{ u.id }}" {% if usuario_filtro == u.id|stringformat:"s" %}selected{% endif %}>{{ u.nombre_completo }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Estado</label><br>
+                <select name="estado" style="width:100%; padding:7px;">
+                    <option value="">Todos</option>
+                    <option value="PENDIENTE" {% if estado_filtro == 'PENDIENTE' %}selected{% endif %}>Pendiente</option>
+                    <option value="APROBADO" {% if estado_filtro == 'APROBADO' %}selected{% endif %}>Aprobado</option>
+                    <option value="RECHAZADO" {% if estado_filtro == 'RECHAZADO' %}selected{% endif %}>Rechazado</option>
+                    <option value="APROBADO_EXTEMPORANEO" {% if estado_filtro == 'APROBADO_EXTEMPORANEO' %}selected{% endif %}>Aprobado Extemporáneo</option>
+                </select>
+            </div>
+            <div>
+                <label>Concepto</label><br>
+                <select name="concepto" style="width:100%; padding:7px;">
+                    <option value="">Todos</option>
+                    {% for c in conceptos %}<option value="{{ c.id }}" {% if concepto_filtro == c.id|stringformat:"s" %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div><label>Fecha inicio</label><br><input type="date" name="fecha_inicio" value="{{ fecha_inicio }}" style="width:100%; padding:6px;"></div>
+            <div><label>Fecha hasta</label><br><input type="date" name="fecha_fin" value="{{ fecha_fin }}" style="width:100%; padding:6px;"></div>
+            <div>
+                <input type="text" name="q" value="{{ busqueda }}" placeholder="Buscar factura o NIT..." style="width:65%; padding:7px;">
+                <button type="submit" class="btn btn-primary">Buscar</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="assistant-summary assistant-dashboard-kpis">
+        <div class="assistant-summary-card assistant-summary-total"><span>Registros filtrados</span><strong>{{ consumos.paginator.count }}</strong><small>En esta bandeja</small></div>
+        <div class="assistant-summary-card assistant-summary-pending"><span>Pendientes</span><strong>{{ resumen_estados.pendientes }}</strong></div>
+        <div class="assistant-summary-card assistant-summary-approved"><span>Aprobados</span><strong>{{ resumen_estados.aprobados }}</strong></div>
+        <div class="assistant-summary-card assistant-summary-rejected"><span>Rechazados</span><strong>{{ resumen_estados.rechazados }}</strong></div>
+    </div>
+
+    <div class="card assistant-table-card">
+        <div class="assistant-card-title assistant-table-title"><div><h3>Consumos registrados</h3><small>Revisa el detalle y valida los soportes adjuntos.</small></div><span class="assistant-record-count">{{ consumos.paginator.count }} registros</span></div>
+        <div class="table-wrap"><table class="table assistant-table">
+            <thead>
+                <tr><th>ID</th><th>Usuario en campo</th><th>Fecha</th><th>Proveedor</th><th>Valor</th><th>Estado</th><th>Detalle</th></tr>
+            </thead>
+            <tbody>
+                {% for c in consumos %}
+                <tr>
+                    <td>#{{ c.id }}</td>
+                    <td>{{ c.usuario.nombre_completo }}</td>
+                    <td>{{ c.fecha_emision }}</td>
+                    <td>{{ c.nombre_proveedor }} ({{ c.nit_proveedor }})</td>
+                    <td>${{ c.valor_total }}</td>
+                    <td><span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span></td>
+                    <td>
+                        {% with s=c.soportes.last %}
+                        <button type="button" class="btn btn-primary btn-ver-detalle"
+                            data-id="{{ c.id }}"
+                            data-usuario="{{ c.usuario.nombre_completo }}"
+                            data-fecha="{{ c.fecha_emision }}"
+                            data-factura="{{ c.numero_factura }}"
+                            data-nit="{{ c.nit_proveedor }}"
+                            data-proveedor="{{ c.nombre_proveedor }}"
+                            data-concepto="{{ c.concepto.cuenta_helisa }} - {{ c.concepto.nombre }}"
+                            data-centro="{{ c.centro_costo.codigo }} - {{ c.centro_costo.nombre }}"
+                            data-estado="{{ c.estado_label }}"
+                            data-valor="{{ c.valor_total }}"
+                            data-soporte="{% if s and s.estado_archivo == 'ACTIVO' %}/media/{{ s.ruta_archivo }}{% endif %}">
+                            👁 Revisar
+                        </button>
+                        {% endwith %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7">No se encontraron registros con esos filtros.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+        <div class="pager">
+            <span>Mostrando {{ consumos.start_index }} a {{ consumos.end_index }} de {{ consumos.paginator.count }} registros</span>
+            <nav aria-label="Paginación">
+                {% if consumos.has_previous %}<a href="?{{ qs }}&page={{ consumos.previous_page_number }}">‹</a>{% endif %}
+                <a class="on">{{ consumos.number }}</a>
+                {% if consumos.has_next %}<a href="?{{ qs }}&page={{ consumos.next_page_number }}">›</a>{% endif %}
+            </nav>
+        </div>
+    </div>
+
+    <!-- DETALLE DEL CONSUMO (TARJETA INFERIOR FIGMA ASISTENTE) -->
+    <div class="card review-detail" id="panelDetalle" style="display:none;">
+        <h3>Detalle del consumo #<span id="det_titulo_id"></span></h3>
+        <form method="POST">
+            {% csrf_token %}
+            <input type="hidden" name="consumo_id" id="det_consumo_id">
+            <div class="review-grid">
+                <div class="review-info">
+                    <h4>Información registrada</h4>
+                    <p><strong>Usuario:</strong> <span id="det_usuario"></span></p>
+                    <p><strong>Fecha:</strong> <span id="det_fecha"></span></p>
+                    <p><strong>Proveedor:</strong> <span id="det_proveedor_text"></span></p>
+                    <p><strong>NIT:</strong> <span id="det_nit_text"></span></p>
+                    <p><strong>Factura:</strong> <span id="det_factura_text"></span></p>
+                    <p><strong>Concepto:</strong> <span id="det_concepto"></span></p>
+                    <p><strong>Centro de costo:</strong> <span id="det_centro"></span></p>
+                    <p><strong>Valor total:</strong> <span id="det_valor_text"></span></p>
+                    <p><strong>Estado:</strong> <span id="det_estado_info"></span></p>
+                    <p><label>N° Factura:</label><br><input type="text" name="numero_factura" id="det_factura" style="width:100%; padding:6px;"></p>
+                    <p><label>NIT Proveedor:</label><br><input type="text" name="nit_proveedor" id="det_nit" style="width:100%; padding:6px;"></p>
+                    <p><label>Razón Social:</label><br><input type="text" name="nombre_proveedor" id="det_proveedor" style="width:100%; padding:6px;"></p>
+                    <p><label>Valor Total:</label><br><input type="number" step="0.01" name="valor_total" id="det_valor" style="width:100%; padding:6px;"></p>
+                </div>
+
+                <div class="review-support">
+                    <h4>Soporte adjunto</h4>
+                    <iframe id="visorSoporte" style="width:100%; height:310px; border:1px solid #ccc; background:#eee;"></iframe>
+                    <a id="linkDescarga" href="#" target="_blank" class="btn btn-primary" style="display:inline-block; margin-top:8px; text-decoration:none;">Descargar soporte</a>
+                </div>
+
+                <div class="review-actions">
+                    <button type="submit" name="accion" value="APROBAR" class="btn btn-success" style="padding:12px;">Aprobar</button>
+                    <button type="submit" name="accion" value="RECHAZAR" class="btn btn-danger" style="padding:12px;">Rechazar</button>
+                    <button type="submit" name="accion" value="EDITAR" class="btn btn-primary" style="padding:12px;">Editar información</button>
+                    <label style="margin-top:8px;">Observación / Motivo de rechazo:</label>
+                    <textarea name="motivo_rechazo" rows="4" placeholder="Obligatorio si rechaza el soporte..." style="width:100%; padding:6px;"></textarea>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- SECCIÓN 2: USUARIOS EN CAMPO -->
+<div id="sec-usuarios-campo" class="seccion-panel users-page">
+    <div class="users-head">
+        <div><p class="users-eyebrow">GESTIÓN DE EQUIPO</p><h2>Usuarios en campo</h2><p>Consulta el estado y la información de los funcionarios registrados.</p></div>
+        <div class="users-search"><span>⌕</span><input type="search" id="userSearch" placeholder="Buscar usuario, correo o documento..."></div>
+    </div>
+    <div class="users-summary">
+        <div class="user-summary-card"><span>Total usuarios</span><strong>{{ total_usuarios_campo }}</strong><small>Registrados en el sistema</small></div>
+        <div class="user-summary-card user-summary-active"><span>Activos</span><strong>{{ usuarios_activos }}</strong><small>Con acceso habilitado</small></div>
+        <div class="user-summary-card user-summary-inactive"><span>Inactivos</span><strong>{{ usuarios_inactivos }}</strong><small>Sin acceso habilitado</small></div>
+    </div>
+    <div class="card users-table-card">
+        <div class="users-table-title"><h3>Directorio de funcionarios</h3><span>{{ total_usuarios_campo }} registros</span></div>
+        <div class="table-wrap"><table class="table users-table">
+            <thead class="users-table-heading"><tr><th>Funcionario</th><th>Identificacion</th><th>Contacto</th><th>Consumos pendientes</th><th>Ultimo consumo</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Nombre</th><th>Identificación</th><th>Correo</th><th>Teléfono</th><th>Estado</th></tr></thead>
+            <tbody>
+                {% for u in usuarios_campo %}
+                <tr data-user-search="{{ u.nombre_completo }} {{ u.identificacion }} {{ u.correo }}">
+                    <td><div class="user-person"><span class="user-avatar">{{ u.iniciales }}</span><div><strong>{{ u.nombre_completo }}</strong><small>Funcionario de campo</small></div></div></td><td>{{ u.identificacion }}</td><td><a href="mailto:{{ u.correo }}">{{ u.correo }}</a><small>{{ u.telefono|default:"Sin teléfono" }}</small></td>
+                    <td><span class="pending-count">{{ u.pendientes }}</span></td><td>{% if u.ultimo_consumo %}{{ u.ultimo_consumo|date:"d/m/Y H:i" }}{% else %}Sin consumos{% endif %}</td><td>{% if u.activo %}<span class="user-status user-status-active">Activo</span>{% else %}<span class="user-status user-status-inactive">Inactivo</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+    </div>
+</div>
+
+<!-- SECCIÓN 3: EXPORTAR A HELISA Y DEPURAR SOPORTES (HU-002 / HU-014) -->
+{% endif %}
+
+<div id="sec-exportar" class="seccion-panel export-page {% if seccion_inicial == 'sec-exportar' %}activa{% endif %}">
+    <div class="card export-table-card">
+        <div class="export-head">
+            <div><h2>Exportar documento a Helisa</h2><p>Selecciona los consumos aprobados que deseas llevar al sistema contable.</p></div>
+            <div class="export-actions">
+                <a href="#exportForm" class="btn btn-primary" style="text-decoration:none;">Seleccionar consumos</a>
+                <form method="POST" action="{% url 'depurar_soportes' %}" onsubmit="return confirm('¿Desea eliminar los archivos adjuntos de los {{ cant_purgables }} consumos exportados a Helisa para liberar espacio? Esta acción liberará {{ mb_purgables }} MB.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">Depurar Soportes Exportados ({{ cant_purgables }})</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="export-summary">
+            <div class="assistant-summary-card assistant-summary-approved"><span>Consumos aprobados</span><strong>{{ aprobados_helisa|length }}</strong></div>
+            <div class="assistant-summary-card"><span>Valor a exportar</span><strong id="exportTotal">$0</strong></div>
+            <div class="assistant-summary-card"><span>Seleccionados</span><strong id="exportSelected">0</strong></div>
+        </div>
+
+        <form method="POST" action="{% url 'exportar_helisa' %}" id="exportForm">
+            {% csrf_token %}
+        <div class="table-wrap"><table class="table export-table">
+            <thead><tr><th class="select-col"><input type="checkbox" id="selectAllExport" aria-label="Seleccionar todos"></th><th>ID</th><th>Fecha</th><th>Factura</th><th>Proveedor</th><th>Cuenta Helisa</th><th>Valor</th><th>Exportado</th></tr></thead>
+            <tbody>
+                {% for c in aprobados_helisa %}
+                <tr>
+                    <td class="select-col"><input type="checkbox" name="ids" value="{{ c.id }}" data-value="{{ c.valor_total }}" data-fecha="{{ c.fecha_emision }}" data-factura="{{ c.numero_factura }}" data-nit="{{ c.nit_proveedor }}" data-proveedor="{{ c.nombre_proveedor }}" data-cuenta="{{ c.concepto.cuenta_helisa }}" data-concepto="{{ c.concepto.nombre }}" data-centro="{{ c.centro_costo.codigo }}" aria-label="Seleccionar consumo {{ c.id }}"></td><td>#{{ c.id }}</td><td>{{ c.fecha_emision }}</td><td>{{ c.numero_factura }}</td>
+                    <td>{{ c.nombre_proveedor }}</td><td>{{ c.concepto.cuenta_helisa }}</td><td>${{ c.valor_total }}</td>
+                    <td>{% if c.exportado_helisa %}✅ Sí{% else %}Pendiente{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8">No hay consumos aprobados listos para exportar.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table></div>
+        <div class="export-tools"><small>Solo se exportan consumos en estado aprobado.</small><div class="export-tool-buttons"><button type="button" class="btn btn-outline" id="previewExcel">Previsualizar Excel</button><button type="submit" class="btn btn-primary">Exportar seleccionados a Excel</button></div></div>
+        </form>
+    </div>
+</div>
+<div class="modal" id="excelPreviewModal" role="dialog" aria-modal="true" aria-labelledby="excelPreviewTitle">
+    <div class="modal-box excel-preview-box">
+        <div class="excel-preview-head"><div><h3 id="excelPreviewTitle">Previsualización del documento Excel</h3><p class="sub">Así se verá la información que será enviada a Helisa.</p></div><button type="button" class="btn btn-ghost" data-modal-close>Cerrar</button></div>
+        <div class="table-wrap"><table class="table excel-preview-table"><thead><tr><th>ID</th><th>Fecha</th><th>Factura</th><th>NIT</th><th>Razón social</th><th>Cuenta</th><th>Concepto</th><th>Centro</th><th>Valor</th></tr></thead><tbody id="excelPreviewBody"></tbody></table></div>
+        <div class="excel-preview-footer"><strong id="excelPreviewSummary"></strong><button type="button" class="btn btn-primary" id="confirmExcelExport">Confirmar y exportar</button></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.querySelectorAll('.btn-ver-detalle').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.getElementById('panelDetalle').style.display = 'block';
+            document.getElementById('det_titulo_id').innerText = this.dataset.id;
+            document.getElementById('det_consumo_id').value = this.dataset.id;
+            document.getElementById('det_usuario').innerText = this.dataset.usuario;
+            document.getElementById('det_fecha').innerText = this.dataset.fecha;
+            document.getElementById('det_concepto').innerText = this.dataset.concepto;
+            document.getElementById('det_centro').innerText = this.dataset.centro;
+            document.getElementById('det_estado').innerText = this.dataset.estado;
+            document.getElementById('det_estado_info').innerText = this.dataset.estado;
+            document.getElementById('det_proveedor_text').innerText = this.dataset.proveedor;
+            document.getElementById('det_nit_text').innerText = this.dataset.nit;
+            document.getElementById('det_factura_text').innerText = this.dataset.factura;
+            document.getElementById('det_valor_text').innerText = this.dataset.valor;
+            document.getElementById('det_factura').value = this.dataset.factura;
+            document.getElementById('det_nit').value = this.dataset.nit;
+            document.getElementById('det_proveedor').value = this.dataset.proveedor;
+            document.getElementById('det_valor').value = this.dataset.valor.replace(',', '.');
+
+            const urlSoporte = this.dataset.soporte;
+            const visor = document.getElementById('visorSoporte');
+            const link = document.getElementById('linkDescarga');
+            if (urlSoporte) {
+                visor.src = urlSoporte;
+                link.href = urlSoporte;
+                link.style.display = 'inline-block';
+            } else {
+                visor.srcdoc = '<p style="padding:20px;">Soporte depurado tras carga en Helisa.</p>';
+                link.style.display = 'none';
+            }
+            document.getElementById('panelDetalle').scrollIntoView({ behavior: 'smooth' });
+        });
+    });
+
+    const exportChecks = [...document.querySelectorAll('#exportForm input[name="ids"]')];
+    const selectAllExport = document.getElementById('selectAllExport');
+    const exportSelected = document.getElementById('exportSelected');
+    const exportTotal = document.getElementById('exportTotal');
+    const updateExportSummary = () => {
+        const selected = exportChecks.filter(check => check.checked);
+        const total = selected.reduce((sum, check) => sum + Number(check.dataset.value || 0), 0);
+        if (exportSelected) exportSelected.textContent = selected.length;
+        if (exportTotal) exportTotal.textContent = total.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+        if (selectAllExport) selectAllExport.checked = exportChecks.length > 0 && selected.length === exportChecks.length;
+    };
+    exportChecks.forEach(check => check.addEventListener('change', updateExportSummary));
+    selectAllExport?.addEventListener('change', () => {
+        exportChecks.forEach(check => (check.checked = selectAllExport.checked));
+        updateExportSummary();
+    });
+    document.getElementById('exportForm')?.addEventListener('submit', event => {
+        if (!exportChecks.some(check => check.checked)) {
+            event.preventDefault();
+            window.UTIPEC?.toast?.('Selecciona al menos un consumo para exportar.', 'error');
+        }
+    });
+    updateExportSummary();
+
+    const previewButton = document.getElementById('previewExcel');
+    const previewModal = document.getElementById('excelPreviewModal');
+    const previewBody = document.getElementById('excelPreviewBody');
+    const previewSummary = document.getElementById('excelPreviewSummary');
+    previewButton?.addEventListener('click', () => {
+        const selected = exportChecks.filter(check => check.checked);
+        if (!selected.length) {
+            window.UTIPEC?.toast?.('Selecciona al menos un consumo para previsualizar.', 'error');
+            return;
+        }
+        previewBody.replaceChildren();
+        selected.forEach(check => {
+            const row = document.createElement('tr');
+            [
+                `#${check.value}`, check.dataset.fecha, check.dataset.factura,
+                check.dataset.nit, check.dataset.proveedor, check.dataset.cuenta,
+                check.dataset.concepto, check.dataset.centro,
+                Number(check.dataset.value || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
+            ].forEach(value => {
+                const cell = document.createElement('td');
+                cell.textContent = value || '-';
+                row.appendChild(cell);
+            });
+            previewBody.appendChild(row);
+        });
+        const total = selected.reduce((sum, check) => sum + Number(check.dataset.value || 0), 0);
+        previewSummary.textContent = `${selected.length} consumo(s) seleccionado(s) · ${total.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })}`;
+        previewModal.classList.add('abierto');
+    });
+    document.getElementById('confirmExcelExport')?.addEventListener('click', () => {
+        document.getElementById('excelPreviewModal')?.classList.remove('abierto');
+        document.getElementById('exportForm')?.requestSubmit();
+    });
+
+    document.getElementById('userSearch')?.addEventListener('input', event => {
+        const query = event.target.value.trim().toLowerCase();
+        document.querySelectorAll('#usersTableBody tr[data-user-search]').forEach(row => {
+            row.hidden = query && !row.dataset.userSearch.toLowerCase().includes(query);
+        });
+    });
+</script>
+{% endblock %}

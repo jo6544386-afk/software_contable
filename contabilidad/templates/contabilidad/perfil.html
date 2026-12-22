@@ -1,0 +1,62 @@
+{% extends "contabilidad/base_layout.html" %}
+{% load static %}
+{% block title %}Perfil{% endblock %}
+
+{% block content %}
+<section class="profile-page">
+  <div class="profile-cover">
+    <div class="profile-avatar">{{ usuario.iniciales }}</div>
+    <h1>{{ usuario.nombre_completo }}</h1>
+    <p>{{ usuario.rol_label }}</p>
+  </div>
+
+  <form class="profile-form" method="post">
+    {% csrf_token %}
+    <h2>Información personal</h2>
+
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-user"/></svg></span>
+      <span class="profile-row-field"><small>Editar perfil</small><input name="nombre_completo" value="{{ usuario.nombre_completo }}" required></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-mail"/></svg></span>
+      <span class="profile-row-field"><small>Editar correo</small><input name="correo" type="email" value="{{ usuario.correo }}" required></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-user"/></svg></span>
+      <span class="profile-row-field"><small>Teléfono</small><input name="telefono" value="{{ usuario.telefono|default:'' }}" placeholder="Teléfono"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <div class="profile-row profile-readonly">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-lock"/></svg></span>
+      <span class="profile-row-field"><small>Identificación</small><input value="{{ usuario.identificacion }}" readonly></span>
+    </div>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-lock"/></svg></span>
+      <span class="profile-row-field"><small>Contraseña antigua</small><input name="password_antigua" type="password" autocomplete="current-password"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-lock"/></svg></span>
+      <span class="profile-row-field"><small>Nueva contraseña</small><input name="password_nueva" type="password" autocomplete="new-password"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+
+    <h2 class="profile-section-title">Dirección</h2>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-pin"/></svg></span>
+      <span class="profile-row-field"><small>Dirección</small><input name="direccion" value="{{ usuario.direccion|default:'' }}" placeholder="Dirección"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-pin"/></svg></span>
+      <span class="profile-row-field"><small>Lugar de trabajo</small><input name="lugar_trabajo" value="{{ usuario.lugar_trabajo|default:'' }}" placeholder="Lugar de trabajo"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+
+    <button class="btn btn-green btn-block btn-lg profile-submit" type="submit">Actualizar</button>
+  </form>
+</section>
+{% endblock %}

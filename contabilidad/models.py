@@ -1,0 +1,200 @@
+from django.conf import settings
+from django.db import models
+
+ESTADOS_PENDIENTES = ['PENDIENTE', 'EXTEMPORANEO_PENDIENTE']
+ESTADOS_APROBADOS = ['APROBADO', 'APROBADO_EXTEMPORANEO']
+
+
+class Usuario(models.Model):
+    nombre_completo = models.CharField(max_length=150)
+    identificacion = models.CharField(max_length=30, unique=True)
+    telefono = models.CharField(max_length=30, null=True, blank=True)
+    correo = models.CharField(max_length=120, unique=True)
+    password_hash = models.CharField(max_length=255)
+    rol = models.CharField(max_length=20, default='campo')
+    direccion = models.CharField(max_length=180, null=True, blank=True)
+    lugar_trabajo = models.CharField(max_length=120, null=True, blank=True)
+    activo = models.BooleanField(default=True)
+    token_recuperacion = models.CharField(max_length=255, null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = 'usuarios'
+
+    # ---- Ayudas para las plantillas (no tocan la base de datos) ----
+    @property
+    def rol_menu(self):
+        """campo | asistente | admin (cualquier otro valor se trata como admin, igual que en login_view)."""
+        return self.rol if self.rol in ('campo', 'asistente') else 'admin'
+
+    @property
+    def rol_label(self):
+        return {'campo': 'Funcionario', 'asistente': 'Asistente contable'}.get(self.rol_menu, 'Administrador')
+
+    @property
+    def nombre(self):
+        return (self.nombre_completo or '').split(' ')[0]
+
+    @property
+    def iniciales(self):
+        p = (self.nombre_completo or 'U').split()
+        return (p[0][0] + (p[1][0] if len(p) > 1 else '')).upper()
+
+
+class CentroCosto(models.Model):
+    codigo = models.CharField(max_length=20, unique=True)
+    nombre = models.CharField(max_length=100)
+    presupuesto_asignado = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        managed = False
+        db_table = 'centros_costos'
+
+
+class ConceptoGasto(models.Model):
+    cuenta_helisa = models.CharField(max_length=30, unique=True)
+    nombre = models.CharField(max_length=100)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        managed = False
+        db_table = 'conceptos_gasto'
+
+
+class PeriodoContable(models.Model):
+    anio = models.IntegerField()
+    mes = models.IntegerField()
+    fecha_inicio = models.DateField()
+    fecha_fin = models.DateField()
+    estado = models.CharField(max_length=20, default='ABIERTO')
+
+    class Meta:
+        managed = False
+        db_table = 'periodos_contables'
+
+
+class Consumo(models.Model):
+    usuario = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING, related_name='consumos')
+    periodo = models.ForeignKey(PeriodoContable, on_delete=models.DO_NOTHING)
+    concepto = models.ForeignKey(ConceptoGasto, on_delete=models.DO_NOTHING)
+    centro_costo = models.ForeignKey(CentroCosto, on_delete=models.DO_NOTHING)
+
+    fecha_emision = models.DateField()
+    numero_factura = models.CharField(max_length=50)
+    nit_proveedor = models.CharField(max_length=30)
+    nombre_proveedor = models.CharField(max_length=150)
+    valor_total = models.DecimalField(max_digits=15, decimal_places=2)
+
+    estado = models.CharField(max_length=30, default='PENDIENTE')
+    es_extemporaneo = models.BooleanField(default=False)
+    reenviado_subsanado = models.BooleanField(default=False)
+    motivo_rechazo = models.TextField(null=True, blank=True)
+
+    fecha_carga = models.DateTimeField(auto_now_add=True)
+    aprobador = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING, null=True, blank=True, related_name='aprobaciones')
+    fecha_aprobacion = models.DateTimeField(null=True, blank=True)
+    exportado_helisa = models.BooleanField(default=False)
+    fecha_exportacion_helisa = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = 'consumos'
+
+    # ---- Ayudas para las plantillas ----
+    @property
+    def estado_css(self):
+        if self.estado == 'RECHAZADO':
+            return 'rechazado'
+        return 'aprobado' if self.estado in ESTADOS_APROBADOS else 'pendiente'
+
+    @property
+    def estado_label(self):
+        return {'PENDIENTE': 'Pendiente', 'EXTEMPORANEO_PENDIENTE': 'Extemporáneo', 'APROBADO': 'Aprobado',
+                'APROBADO_EXTEMPORANEO': 'Aprobado (ext.)', 'RECHAZADO': 'Rechazado'}.get(self.estado, self.estado)
+
+    @property
+    def soporte_activo(self):
+        return next((s for s in self.soportes.all() if s.estado_archivo == 'ACTIVO'), None)
+
+
+class Soporte(models.Model):
+    consumo = models.ForeignKey(Consumo, on_delete=models.CASCADE, related_name='soportes')
+    nombre_archivo = models.CharField(max_length=255)
+    extension = models.CharField(max_length=10)
+    ruta_archivo = models.CharField(max_length=500)
+    tamano_bytes = models.BigIntegerField()
+    estado_archivo = models.CharField(max_length=20, default='ACTIVO')
+    fecha_carga = models.DateTimeField(auto_now_add=True)
+    fecha_depuracion = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = 'soportes'
+
+    @property
+    def url(self):
+        """URL pública del archivo (corrige las barras invertidas de Windows)."""
+        return settings.MEDIA_URL + self.ruta_archivo.replace('\\', '/')
+
+
+class SolicitudExcepcion(models.Model):
+    consumo = models.OneToOneField(Consumo, on_delete=models.CASCADE, related_name='excepcion')
+    usuario_solicitante = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING, related_name='solicitudes')
+    justificacion = models.TextField()
+    estado = models.CharField(max_length=20, default='PENDIENTE')
+    administrador = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING, null=True, blank=True, related_name='excepciones_resueltas')
+    observacion_admin = models.TextField(null=True, blank=True)
+    fecha_solicitud = models.DateTimeField(auto_now_add=True)
+    fecha_resolucion = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = 'solicitudes_excepcion'
+
+
+class Notificacion(models.Model):
+    usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE)
+    consumo = models.ForeignKey(Consumo, on_delete=models.SET_NULL, null=True, blank=True)
+    tipo = models.CharField(max_length=20)
+    titulo = models.CharField(max_length=150)
+    mensaje = models.TextField()
+    leida = models.BooleanField(default=False)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = 'notificaciones'
+
+
+class LogAuditoria(models.Model):
+    usuario = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING)
+    tabla_afectada = models.CharField(max_length=50)
+    registro_id = models.IntegerField(null=True, blank=True)
+    accion = models.CharField(max_length=100)
+    detalle = models.TextField()
+    megabytes_liberados = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    fecha_hora = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = 'log_auditoria'
+
+
+# ---- NUEVO: parámetros editables desde "Administración de tiempos" (requiere crear la tabla, ver SQL) ----
+class Configuracion(models.Model):
+    clave = models.CharField(max_length=50, unique=True)
+    valor = models.CharField(max_length=100)
+
+    class Meta:
+        managed = False
+        db_table = 'configuracion'
+
+
+def obtener_config(clave, defecto=None):
+    """Úsala desde reglas_negocio.py, p. ej. int(obtener_config('dias_apertura', 5))."""
+    try:
+        c = Configuracion.objects.filter(clave=clave).first()
+    except Exception:  # la tabla aún no existe
+        return defecto
+    return c.valor if c else defecto
