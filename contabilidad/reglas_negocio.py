@@ -5,6 +5,13 @@ from .models import PeriodoContable
 
 FESTIVOS_CO = holidays.Colombia()
 
+
+def calcular_tasa_aprobacion(total_cargas: int, cargas_aprobadas: int) -> int:
+    """Calcula el porcentaje de cargas aprobadas para el tablero operativo."""
+    if total_cargas <= 0:
+        return 0
+    return min(100, max(0, round(cargas_aprobadas * 100 / total_cargas)))
+
 def validar_reglas_carga(fecha_emision: date, fecha_actual: date = None) -> dict:
     if fecha_actual is None:
         fecha_actual = date.today()

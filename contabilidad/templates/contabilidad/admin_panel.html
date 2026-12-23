@@ -13,13 +13,13 @@
 <div id="admin-section-state" data-section="{{ seccion_inicial }}" hidden></div>
 <div id="sec-dashboard" class="seccion-panel admin-dashboard {% if seccion_inicial == 'sec-dashboard' %}activa{% endif %}">
     <div class="admin-dashboard-hero">
-        <div><span class="admin-dashboard-kicker">CENTRO DE ADMINISTRACIÓN</span><h1>Dashboard administrativo</h1><p>Una vista general para controlar cargas, presupuesto y actividad del equipo.</p></div>
+        <div><span class="admin-dashboard-kicker">CENTRO DE ADMINISTRACIÓN</span><h1>Dashboard administrativo</h1><p>Una vista general para controlar cargas y actividad del equipo.</p></div>
         <div class="admin-hero-badge"><span></span>Sistema operativo</div>
     </div>
     <div class="admin-dashboard-kpis">
         <div class="admin-kpi admin-kpi-blue"><span>Total de cargas</span><strong>{{ total_cargas }}</strong><small>Registros en el sistema</small><svg class="icon"><use href="#i-list"></use></svg></div>
         <div class="admin-kpi admin-kpi-orange"><span>Pendientes</span><strong>{{ cargas_pendientes }}</strong><small>Requieren revisiÃ³n</small><svg class="icon"><use href="#i-clock"></use></svg></div>
-        <div class="admin-kpi admin-kpi-green"><span>Presupuesto global</span><strong>${{ presupuesto_total }}</strong><small>Valor asignado</small><svg class="icon"><use href="#i-chart"></use></svg></div>
+        <div class="admin-kpi admin-kpi-green"><span>Tasa de aprobación</span><strong>{{ tasa_aprobacion }}%</strong><small>Cargas aprobadas</small><svg class="icon"><use href="#i-chart"></use></svg></div>
         <div class="admin-kpi admin-kpi-navy"><span>Total ejecutado</span><strong>${{ total_ejecutado }}</strong><small>Consumos aprobados</small><svg class="icon"><use href="#i-check"></use></svg></div>
     </div>
 
@@ -180,12 +180,12 @@
     <h2>Panel de reportes</h2>
     <div style="display:grid; grid-template-columns:2fr 1fr; gap:18px;">
         <div class="card">
-            <h3>Ejecución Presupuestal por Centro de Costos</h3>
+            <h3>Actividad por Centro de Costos</h3>
             <table>
-                <thead><tr><th>Código</th><th>Centro de Costos</th><th>Presupuesto</th></tr></thead>
+                <thead><tr><th>Código</th><th>Centro de Costos</th><th>Cargas</th><th>Aprobadas</th><th>Valor aprobado</th></tr></thead>
                 <tbody>
                     {% for cc in centros %}
-                    <tr><td>{{ cc.codigo }}</td><td>{{ cc.nombre }}</td><td>${{ cc.presupuesto_asignado }}</td></tr>
+                    <tr><td>{{ cc.codigo }}</td><td>{{ cc.nombre }}</td><td>{{ cc.cargas_registradas }}</td><td>{{ cc.cargas_aprobadas }}</td><td>${{ cc.valor_aprobado|default:'0' }}</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

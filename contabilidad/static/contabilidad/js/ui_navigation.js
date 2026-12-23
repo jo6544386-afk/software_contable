@@ -150,6 +150,7 @@
     } else if (document.querySelector('.seccion-panel')) {
       document.querySelector('.seccion-panel')?.classList.add('activa');
     }
+
     if (location.hash === '#form-consumo') {
       window.setTimeout(() => document.getElementById('form-consumo')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
     }

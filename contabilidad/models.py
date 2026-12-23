@@ -3,6 +3,20 @@ from django.db import models
 
 ESTADOS_PENDIENTES = ['PENDIENTE', 'EXTEMPORANEO_PENDIENTE']
 ESTADOS_APROBADOS = ['APROBADO', 'APROBADO_EXTEMPORANEO']
+DOMINIO_CORREO_UTIPEC = '@utipec.org'
+
+
+def normalizar_correo_utipec(correo):
+    """Reemplaza únicamente el dominio legado empresa.com."""
+    valor = (correo or '').strip().lower()
+    if not valor:
+        return ''
+    if '@' not in valor:
+        return f'{valor}{DOMINIO_CORREO_UTIPEC}'
+    local, dominio = valor.rsplit('@', 1)
+    if dominio in {'empresa.com', 'empresa'}:
+        return f'{local}{DOMINIO_CORREO_UTIPEC}'
+    return valor
 
 
 class Usuario(models.Model):

@@ -15,7 +15,7 @@ from django.core.files.storage import FileSystemStorage
 from django.core.paginator import Paginator
 from django.core.mail import send_mail
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
-from django.db.models import Q, Count, Max
+from django.db.models import Q, Count, Max, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
@@ -27,9 +27,13 @@ import openpyxl
 from .models import (
     Usuario, CentroCosto, ConceptoGasto, PeriodoContable, Consumo, Soporte,
     SolicitudExcepcion, Notificacion, LogAuditoria, Configuracion, obtener_config,
-    ESTADOS_PENDIENTES, ESTADOS_APROBADOS,
+    ESTADOS_PENDIENTES, ESTADOS_APROBADOS, normalizar_correo_utipec,
 )
-from .reglas_negocio import validar_reglas_carga, obtener_o_crear_periodo
+from .reglas_negocio import (
+    validar_reglas_carga,
+    obtener_o_crear_periodo,
+    calcular_tasa_aprobacion,
+)
 
 EXTENSIONES_VALIDAS = {'.pdf', '.jpg', '.jpeg', '.png', '.xml'}
 MAX_TAMANO = 10 * 1024 * 1024  # 10 MB (HU-001)
@@ -82,7 +86,7 @@ def rol_requerido(rol):
 @never_cache
 def login_view(request):
     if request.method == 'POST':
-        correo = (request.POST.get('correo') or '').strip().lower()
+        correo = normalizar_correo_utipec(request.POST.get('correo'))
         password = request.POST.get('password') or ''
         usuario = Usuario.objects.filter(correo=correo).first()
         if not usuario:
@@ -107,7 +111,7 @@ def login_view(request):
 def recuperar_contrasena(request):
     """Solicita un enlace de recuperación sin revelar si el correo existe."""
     if request.method == 'POST':
-        correo = (request.POST.get('correo') or '').strip().lower()
+        correo = normalizar_correo_utipec(request.POST.get('correo'))
         usuario = Usuario.objects.filter(correo=correo, activo=True).first()
         if usuario:
             token = TimestampSigner(salt=RECUPERACION_SALT).sign(str(usuario.id))
@@ -171,7 +175,9 @@ def panel_campo(request):
         # Actualizar perfil personal
         if accion == 'actualizar_perfil':
             usuario.nombre_completo = request.POST.get('nombre_completo', usuario.nombre_completo)
-            usuario.correo = request.POST.get('correo', usuario.correo)
+            usuario.correo = normalizar_correo_utipec(
+                request.POST.get('correo', usuario.correo)
+            )
             usuario.telefono = request.POST.get('telefono', usuario.telefono)
             usuario.direccion = request.POST.get('direccion', usuario.direccion)
             usuario.lugar_trabajo = request.POST.get('lugar_trabajo', usuario.lugar_trabajo)
@@ -413,11 +419,11 @@ def perfil(request):
     usuario = request.usuario
     if request.method == 'POST':
         nombre = request.POST.get('nombre_completo', '').strip()
-        correo = request.POST.get('correo', '').strip().lower()
+        correo = normalizar_correo_utipec(request.POST.get('correo'))
         nueva = request.POST.get('password_nueva', '')
         antigua = request.POST.get('password_antigua', '')
 
-        if not nombre or not correo or '@' not in correo:
+        if not nombre or not correo:
             messages.error(request, 'Ingresa un nombre y un correo válido.')
             return redirect('perfil')
         if Usuario.objects.filter(correo=correo).exclude(id=usuario.id).exists():
@@ -769,7 +775,7 @@ def panel_admin(request):
                 nombre_completo=nombre_completo,
                 identificacion=cedula,
                 telefono=request.POST.get('telefono', ''),
-                correo=request.POST.get('correo'),
+                correo=normalizar_correo_utipec(request.POST.get('correo')),
                 password_hash=clave_temp,
                 rol=request.POST.get('rol'),
                 activo=True
@@ -829,7 +835,18 @@ def panel_admin(request):
     aprobados = consumos_qs.filter(estado__in=ESTADOS_APROBADOS)
     total_regular = sum(c.valor_total for c in aprobados if not c.es_extemporaneo)
     total_extemp = sum(c.valor_total for c in aprobados if c.es_extemporaneo)
-    centros = CentroCosto.objects.all()
+    centros = CentroCosto.objects.annotate(
+        cargas_registradas=Count('consumo', distinct=True),
+        cargas_aprobadas=Count(
+            'consumo',
+            filter=Q(consumo__estado__in=ESTADOS_APROBADOS),
+            distinct=True,
+        ),
+        valor_aprobado=Sum(
+            'consumo__valor_total',
+            filter=Q(consumo__estado__in=ESTADOS_APROBADOS),
+        ),
+    )
 
     # NUEVO: KPIs, dona por estado y serie mensual del Dashboard / Panel de reportes
     n_total = Consumo.objects.count()
@@ -853,7 +870,9 @@ def panel_admin(request):
         'total_extemp': total_extemp,
         'total_aprobados_reporte': aprobados.count(),
         'total_ejecutado': total_regular + total_extemp,
-        'presupuesto_total': sum(cc.presupuesto_asignado for cc in centros),
+        'tasa_aprobacion': calcular_tasa_aprobacion(
+            consumos_qs.count(), aprobados.count()
+        ),
         'centros': centros,
         'periodos': PeriodoContable.objects.all().order_by('-anio', '-mes'),
         'excepciones': SolicitudExcepcion.objects.select_related('consumo', 'usuario_solicitante').order_by('-id'),
