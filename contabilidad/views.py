@@ -484,40 +484,64 @@ def panel_contabilidad(request):
 
     if request.method == 'POST':
         consumo = get_object_or_404(Consumo, id=request.POST.get('consumo_id'))
-        accion = request.POST.get('accion')  # APROBAR | RECHAZAR | EDITAR (solo guarda los datos)
+        accion = (request.POST.get('accion') or '').strip().upper()  # APROBAR | RECHAZAR | EDITAR
 
-        consumo.numero_factura = request.POST.get('numero_factura')
-        consumo.nit_proveedor = request.POST.get('nit_proveedor')
-        consumo.nombre_proveedor = request.POST.get('nombre_proveedor')
-        consumo.valor_total = request.POST.get('valor_total')
+        if accion not in {'APROBAR', 'RECHAZAR', 'EDITAR'}:
+            messages.error(request, "Acción de revisión no válida.")
+            return redirect('panel_contabilidad')
+
+        numero_factura = (request.POST.get('numero_factura') or '').strip()
+        nit_proveedor = (request.POST.get('nit_proveedor') or '').strip()
+        nombre_proveedor = (request.POST.get('nombre_proveedor') or '').strip()
+        valor_raw = (request.POST.get('valor_total') or '').strip()
+
+        if numero_factura:
+            consumo.numero_factura = numero_factura
+        if nit_proveedor:
+            consumo.nit_proveedor = nit_proveedor
+        if nombre_proveedor:
+            consumo.nombre_proveedor = nombre_proveedor
+
+        if valor_raw:
+            try:
+                consumo.valor_total = Decimal(valor_raw.replace(',', '.'))
+            except InvalidOperation:
+                messages.error(request, "El valor total no es un número decimal válido.")
+                return redirect('panel_contabilidad')
+        elif accion == 'EDITAR':
+            messages.error(request, "Debe ingresar un valor total válido para editar el consumo.")
+            return redirect('panel_contabilidad')
 
         if accion == 'APROBAR':
             consumo.estado = 'APROBADO_EXTEMPORANEO' if consumo.es_extemporaneo else 'APROBADO'
             consumo.motivo_rechazo = None
             consumo.aprobador = usuario
-            consumo.fecha_aprobacion = datetime.now()
+            consumo.fecha_aprobacion = timezone.now()
             Notificacion.objects.create(
                 usuario=consumo.usuario, consumo=consumo, tipo='CAMBIO_ESTADO',
                 titulo=f"Consumo #{consumo.id} APROBADO",
                 mensaje=f"Su soporte por ${consumo.valor_total} fue aprobado para Helisa."
             )
         elif accion == 'RECHAZAR':
-            motivo = request.POST.get('motivo_rechazo', '').strip()
+            motivo = (request.POST.get('motivo_rechazo') or '').strip()
             if not motivo:
                 messages.error(request, "Debe ingresar un motivo de rechazo obligatorio (HU-002).")
                 return redirect('panel_contabilidad')
             consumo.estado = 'RECHAZADO'
             consumo.motivo_rechazo = motivo
             consumo.aprobador = usuario
-            consumo.fecha_aprobacion = datetime.now()
+            consumo.fecha_aprobacion = timezone.now()
             Notificacion.objects.create(
                 usuario=consumo.usuario, consumo=consumo, tipo='CAMBIO_ESTADO',
                 titulo=f"Consumo #{consumo.id} RECHAZADO",
                 mensaje=f"Motivo: {motivo}"
             )
-        else:
-            messages.error(request, "Acción de revisión no válida.")
-            return redirect('panel_contabilidad')
+        elif accion == 'EDITAR':
+            Notificacion.objects.create(
+                usuario=consumo.usuario, consumo=consumo, tipo='CAMBIO_ESTADO',
+                titulo=f"Consumo #{consumo.id} ACTUALIZADO",
+                mensaje="Contabilidad actualizó los datos del soporte."
+            )
 
         consumo.save()
         LogAuditoria.objects.create(
@@ -599,43 +623,66 @@ def panel_contabilidad(request):
 @rol_requerido('asistente')
 def exportar_helisa(request):
     usuario = request.usuario
-    aprobados = (Consumo.objects.filter(estado__in=ESTADOS_APROBADOS)
-                 .select_related('concepto', 'centro_costo')
-                 .order_by('-fecha_emision', '-id'))
+    aprobados = (
+        Consumo.objects.filter(estado__in=ESTADOS_APROBADOS)
+        .select_related('concepto', 'centro_costo')
+        .order_by('-fecha_emision', '-id')
+    )
     if request.method == 'POST':
-        ids = request.POST.getlist('ids')
+        ids = [int(i) for i in request.POST.getlist('ids') if str(i).isdigit()]
         if not ids:
             messages.warning(request, "Selecciona al menos un consumo aprobado para exportar.")
-            return redirect('panel_contabilidad')
+            return redirect(f"{reverse('panel_contabilidad')}?seccion=exportar")
         aprobados = aprobados.filter(id__in=ids)
-    if not aprobados.exists():
+
+    lista_aprobados = list(aprobados)
+    if not lista_aprobados:
         messages.warning(request, "No hay consumos aprobados para exportar a Helisa.")
-        return redirect('panel_contabilidad')
+        return redirect(f"{reverse('panel_contabilidad')}?seccion=exportar")
 
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Carga_Helisa"
-    ws.append(["ID_Consumo", "Fecha_Emision", "Numero_Factura", "NIT_Proveedor", "Razon_Social", "Cuenta_Helisa", "Concepto", "Centro_Costos", "Valor_Total"])
+    ruta_plantilla = os.path.join(
+        settings.BASE_DIR, 'contabilidad', 'plantillas_excel', 'plantilla_helisa.xlsx'
+    )
+    if not os.path.exists(ruta_plantilla):
+        messages.error(request, "No se encontró plantilla_helisa.xlsx en contabilidad/plantillas_excel/.")
+        return redirect(f"{reverse('panel_contabilidad')}?seccion=exportar")
 
-    cantidad = 0
-    for c in aprobados:
-        ws.append([
-            c.id, str(c.fecha_emision), c.numero_factura, c.nit_proveedor,
-            c.nombre_proveedor, c.concepto.cuenta_helisa, c.concepto.nombre,
-            c.centro_costo.codigo, float(c.valor_total)
-        ])
-        c.exportado_helisa = True
-        c.fecha_exportacion_helisa = datetime.now()
-        c.save()
-        cantidad += 1
+    wb = openpyxl.load_workbook(ruta_plantilla)
+    ws = wb['Carga_Helisa'] if 'Carga_Helisa' in wb.sheetnames else wb.active
 
-    LogAuditoria.objects.create(
-        usuario=usuario, tabla_afectada='consumos',
-        accion='EXPORTACION_HELISA', detalle=f"Exportados {cantidad} consumos a Excel Helisa."
+    fila = 2  # Ajusta si tu plantilla tiene título/logo antes de los datos
+    for c in lista_aprobados:
+        valor = float(c.valor_total or 0)
+        ws.cell(row=fila, column=1, value='LEG')
+        ws.cell(row=fila, column=2, value=c.fecha_emision.strftime('%Y-%m-%d') if c.fecha_emision else '')
+        ws.cell(row=fila, column=3, value=(c.numero_factura or '').strip())
+        ws.cell(row=fila, column=4, value=(c.nit_proveedor or '').strip())
+        ws.cell(row=fila, column=5, value=(c.nombre_proveedor or '').strip())
+        ws.cell(row=fila, column=6, value=getattr(c.concepto, 'cuenta_helisa', '') or '')
+        ws.cell(row=fila, column=7, value=getattr(c.centro_costo, 'codigo', '') or '')
+        ws.cell(row=fila, column=8, value=getattr(c.concepto, 'nombre', '') or '')
+        ws.cell(row=fila, column=9, value=valor)
+        ws.cell(row=fila, column=10, value=c.id)
+        fila += 1
+
+    ahora = timezone.now()
+    Consumo.objects.filter(id__in=[c.id for c in lista_aprobados]).update(
+        exportado_helisa=True,
+        fecha_exportacion_helisa=ahora,
     )
 
-    response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    response['Content-Disposition'] = 'attachment; filename="exportacion_helisa.xlsx"'
+    LogAuditoria.objects.create(
+        usuario=usuario,
+        tabla_afectada='consumos',
+        accion='EXPORTACION_HELISA',
+        detalle=f"Exportados {len(lista_aprobados)} consumos con formato Helisa.",
+    )
+
+    nombre_archivo = f"legalizaciones_helisa_{ahora.strftime('%Y%m%d_%H%M')}.xlsx"
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = f'attachment; filename="{nombre_archivo}"'
     wb.save(response)
     return response
 
