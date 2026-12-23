@@ -76,7 +76,6 @@
                     <td>${{ c.valor_total }}</td>
                     <td><span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span></td>
                     <td>
-                        {% with s=c.soportes.last %}
                         <button type="button" class="btn btn-primary btn-ver-detalle"
                             data-id="{{ c.id }}"
                             data-usuario="{{ c.usuario.nombre_completo }}"
@@ -88,10 +87,9 @@
                             data-centro="{{ c.centro_costo.codigo }} - {{ c.centro_costo.nombre }}"
                             data-estado="{{ c.estado_label }}"
                             data-valor="{{ c.valor_total }}"
-                            data-soporte="{% if s and s.estado_archivo == 'ACTIVO' %}/media/{{ s.ruta_archivo }}{% endif %}">
+                            data-soportes="{{ c.soportes_json|escape }}">
                             👁 Revisar
                         </button>
-                        {% endwith %}
                     </td>
                 </tr>
                 {% empty %}
@@ -111,40 +109,47 @@
 
     <!-- DETALLE DEL CONSUMO (TARJETA INFERIOR FIGMA ASISTENTE) -->
     <div class="card review-detail" id="panelDetalle" style="display:none;">
-        <h3>Detalle del consumo #<span id="det_titulo_id"></span></h3>
+        <div class="review-title">
+            <div><p class="assistant-eyebrow">REVISIÓN DE LEGALIZACIÓN</p><h3>Detalle del consumo <span>#<span id="det_titulo_id"></span></span></h3></div>
+            <span class="review-state" id="det_estado_info"></span>
+        </div>
         <form method="POST">
             {% csrf_token %}
             <input type="hidden" name="consumo_id" id="det_consumo_id">
             <div class="review-grid">
                 <div class="review-info">
-                    <h4>Información registrada</h4>
-                    <p><strong>Usuario:</strong> <span id="det_usuario"></span></p>
-                    <p><strong>Fecha:</strong> <span id="det_fecha"></span></p>
-                    <p><strong>Proveedor:</strong> <span id="det_proveedor_text"></span></p>
-                    <p><strong>NIT:</strong> <span id="det_nit_text"></span></p>
-                    <p><strong>Factura:</strong> <span id="det_factura_text"></span></p>
-                    <p><strong>Concepto:</strong> <span id="det_concepto"></span></p>
-                    <p><strong>Centro de costo:</strong> <span id="det_centro"></span></p>
-                    <p><strong>Valor total:</strong> <span id="det_valor_text"></span></p>
-                    <p><strong>Estado:</strong> <span id="det_estado_info"></span></p>
-                    <p><label>N° Factura:</label><br><input type="text" name="numero_factura" id="det_factura" style="width:100%; padding:6px;"></p>
-                    <p><label>NIT Proveedor:</label><br><input type="text" name="nit_proveedor" id="det_nit" style="width:100%; padding:6px;"></p>
-                    <p><label>Razón Social:</label><br><input type="text" name="nombre_proveedor" id="det_proveedor" style="width:100%; padding:6px;"></p>
-                    <p><label>Valor Total:</label><br><input type="number" step="0.01" name="valor_total" id="det_valor" style="width:100%; padding:6px;"></p>
+                    <h4><span class="review-icon">✓</span>Información registrada</h4>
+                    <div class="review-facts">
+                        <p><strong>Funcionario</strong><span id="det_usuario"></span></p>
+                        <p><strong>Fecha de emisión</strong><span id="det_fecha"></span></p>
+                        <p><strong>Proveedor</strong><span id="det_proveedor_text"></span></p>
+                        <p><strong>NIT</strong><span id="det_nit_text"></span></p>
+                        <p><strong>N.º de factura</strong><span id="det_factura_text"></span></p>
+                        <p><strong>Concepto</strong><span id="det_concepto"></span></p>
+                        <p><strong>Centro de costo</strong><span id="det_centro"></span></p>
+                        <p class="review-total"><strong>Valor total</strong><span id="det_valor_text"></span></p>
+                    </div>
+                    <div class="review-edit-fields">
+                        <span class="review-edit-heading">Editar información</span>
+                        <label>N.º de factura<input type="text" name="numero_factura" id="det_factura"></label>
+                        <label>NIT del proveedor<input type="text" name="nit_proveedor" id="det_nit"></label>
+                        <label>Razón social<input type="text" name="nombre_proveedor" id="det_proveedor"></label>
+                        <label>Valor total<input type="number" step="0.01" name="valor_total" id="det_valor"></label>
+                    </div>
                 </div>
 
                 <div class="review-support">
-                    <h4>Soporte adjunto</h4>
-                    <iframe id="visorSoporte" style="width:100%; height:310px; border:1px solid #ccc; background:#eee;"></iframe>
-                    <a id="linkDescarga" href="#" target="_blank" class="btn btn-primary" style="display:inline-block; margin-top:8px; text-decoration:none;">Descargar soporte</a>
+                    <div class="review-support-heading"><div><h4><span class="review-icon">↗</span>Documento enviado</h4><small id="nombreSoporte">Soporte adjunto por el funcionario</small></div><span class="support-status">ACTIVO</span></div>
+                    <div class="document-viewer" id="visorSoporte"><button type="button" class="viewer-nav viewer-prev" id="soporteAnterior" aria-label="Soporte anterior">‹</button><div class="viewer-stage"><div class="document-empty">El documento no está disponible.</div><img id="imagenSoporte" alt="Documento adjunto" hidden><iframe id="frameSoporte" title="Vista previa del soporte" hidden></iframe></div><button type="button" class="viewer-nav viewer-next" id="soporteSiguiente" aria-label="Siguiente soporte">›</button><div class="viewer-counter" id="contadorSoporte">0 / 0</div></div>
+                    <a id="linkDescarga" href="#" target="_blank" rel="noopener" class="btn btn-sky download-support">Abrir documento completo</a>
                 </div>
 
                 <div class="review-actions">
                     <button type="submit" name="accion" value="APROBAR" class="btn btn-success" style="padding:12px;">Aprobar</button>
                     <button type="submit" name="accion" value="RECHAZAR" class="btn btn-danger" style="padding:12px;">Rechazar</button>
                     <button type="submit" name="accion" value="EDITAR" class="btn btn-primary" style="padding:12px;">Editar información</button>
-                    <label style="margin-top:8px;">Observación / Motivo de rechazo:</label>
-                    <textarea name="motivo_rechazo" rows="4" placeholder="Obligatorio si rechaza el soporte..." style="width:100%; padding:6px;"></textarea>
+                    <label>Observación / Motivo de rechazo:</label>
+                    <textarea name="motivo_rechazo" rows="4" placeholder="Obligatorio si rechaza el soporte..."></textarea>
                 </div>
             </div>
         </form>
@@ -241,12 +246,11 @@
             document.getElementById('det_fecha').innerText = this.dataset.fecha;
             document.getElementById('det_concepto').innerText = this.dataset.concepto;
             document.getElementById('det_centro').innerText = this.dataset.centro;
-            document.getElementById('det_estado').innerText = this.dataset.estado;
             document.getElementById('det_estado_info').innerText = this.dataset.estado;
             document.getElementById('det_proveedor_text').innerText = this.dataset.proveedor;
             document.getElementById('det_nit_text').innerText = this.dataset.nit;
             document.getElementById('det_factura_text').innerText = this.dataset.factura;
-            document.getElementById('det_valor_text').innerText = this.dataset.valor;
+            document.getElementById('det_valor_text').innerText = Number(this.dataset.valor || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
             document.getElementById('det_factura').value = this.dataset.factura;
             document.getElementById('det_nit').value = this.dataset.nit;
             document.getElementById('det_proveedor').value = this.dataset.proveedor;
@@ -254,15 +258,51 @@
 
             const urlSoporte = this.dataset.soporte;
             const visor = document.getElementById('visorSoporte');
+            const imagen = document.getElementById('imagenSoporte');
+            const frame = document.getElementById('frameSoporte');
+            const empty = visor.querySelector('.document-empty');
             const link = document.getElementById('linkDescarga');
-            if (urlSoporte) {
-                visor.src = urlSoporte;
-                link.href = urlSoporte;
-                link.style.display = 'inline-block';
-            } else {
-                visor.srcdoc = '<p style="padding:20px;">Soporte depurado tras carga en Helisa.</p>';
-                link.style.display = 'none';
-            }
+            const nombre = document.getElementById('nombreSoporte');
+            const contador = document.getElementById('contadorSoporte');
+            const anterior = document.getElementById('soporteAnterior');
+            const siguiente = document.getElementById('soporteSiguiente');
+            let soportes = [];
+            try { soportes = JSON.parse(this.dataset.soportes || '[]'); } catch (_) { soportes = []; }
+            let soporteActual = 0;
+            const mostrarSoporte = indice => {
+                imagen.hidden = true;
+                frame.hidden = true;
+                empty.hidden = true;
+                imagen.removeAttribute('src');
+                frame.removeAttribute('src');
+                const soporte = soportes[indice];
+                if (!soporte) {
+                    empty.innerText = 'Soporte depurado tras carga en Helisa.';
+                    empty.hidden = false;
+                    nombre.innerText = 'Soporte no disponible';
+                    contador.innerText = '0 / 0';
+                    link.style.display = 'none';
+                    anterior.hidden = true;
+                    siguiente.hidden = true;
+                    return;
+                }
+                nombre.innerText = soporte.nombre || 'Soporte adjunto por el funcionario';
+                contador.innerText = `${indice + 1} / ${soportes.length}`;
+                if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(soporte.nombre || soporte.url)) {
+                    imagen.src = soporte.url;
+                    imagen.hidden = false;
+                } else {
+                    frame.src = soporte.url;
+                    frame.hidden = false;
+                }
+                link.href = soporte.url;
+                link.style.display = 'inline-flex';
+                anterior.hidden = soportes.length < 2;
+                siguiente.hidden = soportes.length < 2;
+            };
+            anterior.onclick = () => { soporteActual = (soporteActual - 1 + soportes.length) % soportes.length; mostrarSoporte(soporteActual); };
+            siguiente.onclick = () => { soporteActual = (soporteActual + 1) % soportes.length; mostrarSoporte(soporteActual); };
+            mostrarSoporte(soporteActual);
             document.getElementById('panelDetalle').scrollIntoView({ behavior: 'smooth' });
         });
     });

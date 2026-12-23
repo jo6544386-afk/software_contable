@@ -22,7 +22,7 @@
   <hr class="rule">
   <p class="sub-sky">Información del consumo</p>
 
-  <form id="form-consumo" class="card" method="post" enctype="multipart/form-data" data-previos="{% if datos_previos %}1{% endif %}" data-iva-rate="0.19" data-rete-rate="0.025" data-hipoconsumo-rate="0.08" novalidate>
+  <form id="form-consumo" class="card" method="post" enctype="multipart/form-data" data-previos="{% if datos_previos %}1{% endif %}" data-iva-rate="0.19" data-rete-rate="0.025" data-hipoconsumo-rate="0.08" data-ica-rate="0.01" novalidate>
     {% csrf_token %}
     <input type="hidden" name="accion_guardar" value="nuevo">
     <input type="hidden" name="modo_envio" id="modo-envio" value="legalizar">
@@ -55,10 +55,11 @@
       <div class="field"><label for="f-descripcion">Descripción</label><input id="f-descripcion" name="descripcion" placeholder="Descripción del gasto" value="{{ datos_previos.descripcion }}"></div>
       <div class="field"><label for="f-pago">Forma de pago</label><select id="f-pago" name="forma_pago"><option value="">Selecciona…</option><option value="tarjeta" {% if datos_previos.forma_pago == 'tarjeta' %}selected{% endif %}>Tarjeta</option><option value="efectivo" {% if datos_previos.forma_pago == 'efectivo' %}selected{% endif %}>Efectivo</option></select></div>
       <div class="field"><label for="f-val">Valor factura *</label><input id="f-val" name="valor_total" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej: 10101" value="{{ datos_previos.valor_total }}" required></div>
-      <div class="field calculated-field"><label for="f-iva">IVA <small>(19% calculado)</small></label><input id="f-iva" name="iva" type="number" min="0" step="0.01" value="{{ datos_previos.iva }}" readonly aria-readonly="true"><small class="calculation-help">Se calcula sobre el valor de la factura.</small></div>
-      <div class="field calculated-field"><label for="f-retencion">Retención en la fuente <small>(2,5% calculado)</small></label><input id="f-retencion" name="retencion_fuente" type="number" min="0" step="0.01" value="{{ datos_previos.retencion_fuente }}" readonly aria-readonly="true"><small class="calculation-help">Descuento aplicado al pago.</small></div>
-      <div class="field calculated-field"><label for="f-hipoconsumo">Hipoconsumo <small>(8% calculado)</small></label><input id="f-hipoconsumo" name="hipoconsumo" type="number" min="0" step="0.01" value="{{ datos_previos.hipoconsumo }}" readonly aria-readonly="true"><small class="calculation-help">Impuesto calculado sobre el valor de la factura.</small></div>
-      <div class="field calculated-field"><label for="f-cancelado">Valor cancelado</label><input id="f-cancelado" name="valor_cancelado" type="number" min="0" step="0.01" value="{{ datos_previos.valor_cancelado }}" readonly aria-readonly="true"><small class="calculation-help">Factura + IVA + hipoconsumo - retenciÃ³n.</small></div>
+      <div class="field calculated-field"><label for="f-iva">IVA <small>(19% calculado)</small></label><input id="f-iva" name="iva" type="number" min="0" step="0.01" value="{{ datos_previos.iva }}" readonly aria-readonly="true"><label class="check"><input id="aplica-iva" name="aplica_iva" type="checkbox" {% if not datos_previos or datos_previos.aplica_iva %}checked{% endif %}> Aplica</label><small class="calculation-help">Se calcula sobre el valor de la factura.</small></div>
+      <div class="field calculated-field"><label for="f-retencion">Retención en la fuente <small>(2,5% calculado)</small></label><input id="f-retencion" name="retencion_fuente" type="number" min="0" step="0.01" value="{{ datos_previos.retencion_fuente }}" readonly aria-readonly="true"><label class="check"><input id="aplica-retencion" name="aplica_retencion" type="checkbox" {% if not datos_previos or datos_previos.aplica_retencion %}checked{% endif %}> Aplica</label><small class="calculation-help">Descuento aplicado al pago.</small></div>
+      <div class="field calculated-field"><label for="f-hipoconsumo">Hipoconsumo <small>(8% calculado)</small></label><input id="f-hipoconsumo" name="hipoconsumo" type="number" min="0" step="0.01" value="{{ datos_previos.hipoconsumo }}" readonly aria-readonly="true"><label class="check"><input id="aplica-hipoconsumo" name="aplica_hipoconsumo" type="checkbox" {% if not datos_previos or datos_previos.aplica_hipoconsumo %}checked{% endif %}> Aplica</label><small class="calculation-help">Impuesto calculado sobre el valor de la factura.</small></div>
+      <div class="field calculated-field"><label for="f-ica">ICA <small>(1% calculado)</small></label><input id="f-ica" name="ica" type="number" min="0" step="0.01" value="{{ datos_previos.ica }}" readonly aria-readonly="true"><label class="check"><input id="aplica-ica" name="aplica_ica" type="checkbox" {% if not datos_previos or datos_previos.aplica_ica %}checked{% endif %}> Aplica</label><small class="calculation-help">Impuesto calculado sobre el valor de la factura.</small></div>
+      <div class="field calculated-field"><label for="f-cancelado">Valor cancelado</label><input id="f-cancelado" name="valor_cancelado" type="number" min="0" step="0.01" value="{{ datos_previos.valor_cancelado }}" readonly aria-readonly="true"><small class="calculation-help">Factura + IVA + hipoconsumo + ICA - retención.</small></div>
       <div class="field"><label for="f-concepto">Concepto o cuenta del gasto *</label><select id="f-concepto" name="concepto_id" required><option value="">Selecciona…</option>{% for c in conceptos %}<option value="{{ c.id }}" {% if datos_previos.concepto_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.cuenta_helisa }} · {{ c.nombre }}</option>{% endfor %}</select></div>
       <div class="field"><label for="f-centro">Centro de costo *</label><select id="f-centro" name="centro_costo_id" required><option value="">Selecciona…</option>{% for c in centros %}<option value="{{ c.id }}" {% if datos_previos.centro_costo_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}</select></div>
     </div>
@@ -81,7 +82,7 @@
         <svg class="icon" style="width:36px;height:36px;color:var(--slate)"><use href="#i-clip"/></svg>
         <b>Arrastra y suelta tu archivo aquí</b>
         <small>PDF, JPG, PNG, XML · máx. 10 MB</small>
-        <input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png,.xml,image/*">
+        <input id="archivo" type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png,.xml,image/*">
         <div class="dz-actions">
           <button type="button" class="btn btn-sky" id="btn-seleccionar-archivo">Seleccionar archivo</button>
           <button type="button" class="btn btn-outline" id="btn-abrir-camara">Usar cámara</button>

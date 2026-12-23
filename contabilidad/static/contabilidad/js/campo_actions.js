@@ -26,14 +26,20 @@ document.addEventListener('DOMContentLoaded', function () {
   const EXT = ['pdf', 'jpg', 'jpeg', 'png', 'xml'], MAX_MB = 10;
 
   function asignarArchivo(input, label, file) {
-    if (!input || !file) return;
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    input.files = dt.files;
+    if (!input || !file) return false;
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+    } catch (_) {
+      U.toast('El navegador no pudo adjuntar la foto capturada. Selecciona el archivo manualmente.', 'error');
+      return false;
+    }
     if (label) {
       label.style.display = 'block';
       label.textContent = '📎 ' + file.name + ' (' + (file.size / 1048576).toFixed(2) + ' MB)';
     }
+    return Boolean(input.files && input.files[0]);
   }
 
   function esArchivoValido(file) {
@@ -80,6 +86,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   /* Cámara para soporte (getUserMedia en escritorio/navegador + fallback input capture en móvil) */
   const form = $('#form-consumo');
+  const inputArchivo = $('#archivo', form);
   const btnCam = $('#btn-abrir-camara');
   const panelCam = $('#panel-camara');
   const videoCam = $('#video-camara');
@@ -135,8 +142,9 @@ document.addEventListener('DOMContentLoaded', function () {
         const nombre = 'soporte_camara_' + Date.now() + '.jpg';
         const file = new File([blob], nombre, { type: 'image/jpeg' });
         if (esArchivoValido(file)) {
-          asignarArchivo(form.archivo, $('.dz-file', form), file);
-          U.toast('Soporte capturado desde la cámara.');
+          if (asignarArchivo(inputArchivo, $('.dz-file', form), file)) {
+            U.toast('Soporte capturado desde la cámara.');
+          }
         }
         detenerCamara();
       }, 'image/jpeg', 0.9);
@@ -145,8 +153,9 @@ document.addEventListener('DOMContentLoaded', function () {
     inputCamMovil && inputCamMovil.addEventListener('change', () => {
       const f = inputCamMovil.files[0];
       if (f && esArchivoValido(f)) {
-        asignarArchivo(form.archivo, $('.dz-file', form), f);
-        U.toast('Foto de soporte adjuntada.');
+        if (asignarArchivo(inputArchivo, $('.dz-file', form), f)) {
+          U.toast('Foto de soporte adjuntada.');
+        }
       }
       inputCamMovil.value = '';
     });
@@ -161,23 +170,31 @@ document.addEventListener('DOMContentLoaded', function () {
     const ivaField = $('#f-iva', form);
     const reteField = $('#f-retencion', form);
     const hipoconsumoField = $('#f-hipoconsumo', form);
+    const icaField = $('#f-ica', form);
     const canceladoField = $('#f-cancelado', form);
+    const aplicaIva = $('#aplica-iva', form);
+    const aplicaRetencion = $('#aplica-retencion', form);
+    const aplicaHipoconsumo = $('#aplica-hipoconsumo', form);
+    const aplicaIca = $('#aplica-ica', form);
     const money = value => (Math.round((Number(value) + Number.EPSILON) * 100) / 100).toFixed(2);
     const actualizarTotales = () => {
       const base = Number.parseFloat(valorFactura?.value || '0');
       if (!Number.isFinite(base) || base < 0) {
-        [ivaField, reteField, hipoconsumoField, canceladoField].forEach(field => { if (field) field.value = ''; });
+        [ivaField, reteField, hipoconsumoField, icaField, canceladoField].forEach(field => { if (field) field.value = ''; });
         return;
       }
-      const iva = base * Number(form.dataset.ivaRate || '0.19');
-      const rete = base * Number(form.dataset.reteRate || '0.025');
-      const hipoconsumo = base * Number(form.dataset.hipoconsumoRate || '0.08');
+      const iva = aplicaIva?.checked ? base * Number(form.dataset.ivaRate || '0.19') : 0;
+      const rete = aplicaRetencion?.checked ? base * Number(form.dataset.reteRate || '0.025') : 0;
+      const hipoconsumo = aplicaHipoconsumo?.checked ? base * Number(form.dataset.hipoconsumoRate || '0.08') : 0;
+      const ica = aplicaIca?.checked ? base * Number(form.dataset.icaRate || '0.01') : 0;
       if (ivaField) ivaField.value = money(iva);
       if (reteField) reteField.value = money(rete);
       if (hipoconsumoField) hipoconsumoField.value = money(hipoconsumo);
-      if (canceladoField) canceladoField.value = money(base + iva + hipoconsumo - rete);
+      if (icaField) icaField.value = money(ica);
+      if (canceladoField) canceladoField.value = money(base + iva + hipoconsumo + ica - rete);
     };
     valorFactura?.addEventListener('input', actualizarTotales);
+    [aplicaIva, aplicaRetencion, aplicaHipoconsumo, aplicaIca].forEach(casilla => casilla?.addEventListener('change', actualizarTotales));
     actualizarTotales();
 
     let modo = 'legalizar';
@@ -194,7 +211,7 @@ document.addEventListener('DOMContentLoaded', function () {
         e.preventDefault();
         return U.toast('Completa todos los campos obligatorios del consumo.', 'error');
       }
-      if (!form.archivo.files[0]) {
+      if (!inputArchivo || !inputArchivo.files[0]) {
         e.preventDefault();
         return U.toast('Adjunta o captura el soporte (PDF, JPG, PNG o XML).', 'error');
       }

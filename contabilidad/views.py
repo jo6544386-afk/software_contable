@@ -33,6 +33,8 @@ from .reglas_negocio import (
     validar_reglas_carga,
     obtener_o_crear_periodo,
     calcular_tasa_aprobacion,
+    calcular_valores_legalizacion,
+    asegurar_conceptos_gasto_estandar,
 )
 
 EXTENSIONES_VALIDAS = {'.pdf', '.jpg', '.jpeg', '.png', '.xml'}
@@ -166,6 +168,7 @@ def logout_view(request):
 @rol_requerido('campo')
 def panel_campo(request):
     usuario = request.usuario
+    asegurar_conceptos_gasto_estandar()
     requiere_excepcion = False
     datos_previos = {}
 
@@ -235,6 +238,14 @@ def panel_campo(request):
         except (InvalidOperation, TypeError):
             valor_decimal = None
             valor_valido = False
+
+        valores_calculados = calcular_valores_legalizacion(
+            valor_decimal or 0,
+            aplica_iva=request.POST.get('aplica_iva') == 'on',
+            aplica_retencion=request.POST.get('aplica_retencion') == 'on',
+            aplica_hipoconsumo=request.POST.get('aplica_hipoconsumo') == 'on',
+            aplica_ica=request.POST.get('aplica_ica') == 'on',
+        )
 
         # Subsanar consumo rechazado (HU-005)
         if accion == 'subsanar':
@@ -333,7 +344,11 @@ def panel_campo(request):
                     accion_log = 'Consumo guardado' if modo_envio == 'guardar' else 'Consumo registrado'
                     LogAuditoria.objects.create(
                         usuario=usuario, tabla_afectada='consumos', registro_id=consumo.id,
-                        accion=accion_log, detalle=f"Factura {numero_factura} · {nombre_proveedor} · ${valor_total}"
+                        accion=accion_log,
+                        detalle=(
+                            f"Factura {numero_factura} · {nombre_proveedor} · ${valor_total} · "
+                            f"Valor cancelado: ${valores_calculados['valor_cancelado']}"
+                        )
                     )
                     if modo_envio == 'guardar':
                         messages.success(request, f"Consumo guardado. ID_Consumo asignado: #{consumo.id}")
@@ -473,6 +488,7 @@ def guardar_soporte_fisico(consumo, archivo):
 @rol_requerido('asistente')
 def panel_contabilidad(request):
     usuario = request.usuario
+    asegurar_conceptos_gasto_estandar()
     if getattr(request.resolver_match, 'url_name', '') == 'vista_exportar_helisa':
         return redirect(f"{reverse('panel_contabilidad')}?seccion=exportar")
     if getattr(request.resolver_match, 'url_name', '') == 'usuarios_campo_asistente':
@@ -588,6 +604,12 @@ def panel_contabilidad(request):
     params.pop('page', None)
     params.pop('seccion', None)
     page_obj = Paginator(consumos, 8).get_page(request.GET.get('page'))
+    for consumo in page_obj:
+        consumo.soportes_json = json.dumps([
+            {'url': soporte.url, 'nombre': soporte.nombre_archivo}
+            for soporte in consumo.soportes.all()
+            if soporte.estado_archivo == 'ACTIVO'
+        ], ensure_ascii=False)
 
     resumen_estados = {
         'pendientes': consumos.filter(estado__in=ESTADOS_PENDIENTES).count(),
