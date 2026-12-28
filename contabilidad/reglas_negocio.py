@@ -1,6 +1,7 @@
 from datetime import date
 import calendar
 from decimal import Decimal, ROUND_HALF_UP
+import json
 import holidays
 from .models import PeriodoContable, ConceptoGasto
 
@@ -20,40 +21,65 @@ def asegurar_conceptos_gasto_estandar():
             defaults={'nombre': nombre, 'activo': True},
         )
 
-TASAS_IMPUESTOS_LEGALIZACION = {
-    'iva': Decimal('0.19'),
-    'retencion': Decimal('0.025'),
-    'hipoconsumo': Decimal('0.08'),
-    'ica': Decimal('0.01'),
+TARIFAS_IMPUESTOS = {
+    'IVA': {Decimal('0'), Decimal('5'), Decimal('19')},
+    'IMPOCONSUMO': {Decimal('4'), Decimal('8'), Decimal('16')},
+    'RETEFUENTE': {Decimal('0.5'), Decimal('1'), Decimal('1.5'), Decimal('2'), Decimal('2.5'), Decimal('3.5'), Decimal('4')},
+    'RETEICA': set(),  # tarifa municipal personalizada, en porcentaje
+    'RETEIVA': {Decimal('15')},
 }
+TIPOS_RETENCION = {'RETEFUENTE', 'RETEICA', 'RETEIVA'}
 
 
-def calcular_valores_legalizacion(
-    valor_factura,
-    aplica_iva: bool = True,
-    aplica_retencion: bool = True,
-    aplica_hipoconsumo: bool = True,
-    aplica_ica: bool = True,
-) -> dict:
-    """Calcula impuestos y valor cancelado de una legalización.
-
-    La base siempre es el valor de la factura. Los impuestos solo se suman o
-    descuentan cuando la casilla correspondiente indica que aplican.
-    """
-    base = Decimal(str(valor_factura or 0))
-    iva = base * TASAS_IMPUESTOS_LEGALIZACION['iva'] if aplica_iva else Decimal('0')
-    retencion = base * TASAS_IMPUESTOS_LEGALIZACION['retencion'] if aplica_retencion else Decimal('0')
-    hipoconsumo = base * TASAS_IMPUESTOS_LEGALIZACION['hipoconsumo'] if aplica_hipoconsumo else Decimal('0')
-    ica = base * TASAS_IMPUESTOS_LEGALIZACION['ica'] if aplica_ica else Decimal('0')
-    redondear = lambda valor: valor.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    iva, retencion, hipoconsumo, ica = map(redondear, (iva, retencion, hipoconsumo, ica))
-    return {
-        'iva': iva,
-        'retencion': retencion,
-        'hipoconsumo': hipoconsumo,
-        'ica': ica,
-        'valor_cancelado': redondear(base + iva + hipoconsumo + ica - retencion),
-    }
+def calcular_impuestos_legalizacion(subtotal, filas_json):
+    """Valida filas no confiables y devuelve importes recalculados con Decimal."""
+    try:
+        filas = json.loads(filas_json or '[]')
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ValueError('El detalle de impuestos no tiene un formato válido.') from exc
+    if not isinstance(filas, list) or len(filas) > 30:
+        raise ValueError('El detalle debe contener máximo 30 impuestos.')
+    subtotal = Decimal(str(subtotal)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    resultado = []
+    tarifas_validadas = []
+    for fila in filas:
+        if not isinstance(fila, dict):
+            raise ValueError('Cada impuesto debe ser un objeto válido.')
+        tipo = str(fila.get('tipo', '')).upper()
+        if tipo not in TARIFAS_IMPUESTOS:
+            raise ValueError('Tipo de impuesto no permitido.')
+        try:
+            tarifa = Decimal(str(fila.get('tarifa', '')))
+        except Exception as exc:
+            raise ValueError('Tarifa inválida.') from exc
+        if (not tarifa.is_finite() or tarifa < 0 or tarifa > 100
+                or tarifa != tarifa.quantize(Decimal('0.0001'))):
+            raise ValueError('La tarifa debe estar entre 0 y 100%.')
+        if tipo == 'RETEICA':
+            if tarifa == 0:
+                raise ValueError('ReteICA requiere una tarifa municipal mayor que cero.')
+        elif tarifa not in TARIFAS_IMPUESTOS[tipo]:
+            raise ValueError(f'Tarifa no permitida para {tipo}.')
+        base_tipo = 'iva' if tipo == 'RETEIVA' else 'subtotal'
+        base_enviada = fila.get('base', base_tipo)
+        if base_enviada != base_tipo:
+            raise ValueError(f'La base de {tipo} debe ser {base_tipo}.')
+        tarifas_validadas.append((tipo, tarifa, base_tipo))
+    total_iva = sum(
+        ((subtotal * tarifa / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+         for tipo, tarifa, _ in tarifas_validadas if tipo == 'IVA'),
+        Decimal('0.00'),
+    )
+    for tipo, tarifa, base_tipo in tarifas_validadas:
+        base = total_iva if base_tipo == 'iva' else subtotal
+        signo = -1 if tipo in TIPOS_RETENCION else 1
+        valor = (base * tarifa / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        resultado.append({'tipo': tipo, 'base': base, 'tarifa': tarifa, 'signo': signo, 'valor': valor})
+    impuestos = sum((r['valor'] for r in resultado if r['signo'] > 0), Decimal('0.00'))
+    retenciones = sum((r['valor'] for r in resultado if r['signo'] < 0), Decimal('0.00'))
+    return resultado, {'subtotal': subtotal, 'impuestos': impuestos,
+                       'total_factura': subtotal + impuestos, 'retenciones': retenciones,
+                       'neto': subtotal + impuestos - retenciones}
 
 
 def calcular_tasa_aprobacion(total_cargas: int, cargas_aprobadas: int) -> int:

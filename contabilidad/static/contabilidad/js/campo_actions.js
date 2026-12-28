@@ -167,35 +167,65 @@ document.addEventListener('DOMContentLoaded', function () {
   const KEEP = ['concepto_id', 'centro_costo_id', 'fecha_emision', 'nit_proveedor', 'nombre_proveedor'];
   if (form) {
     const valorFactura = $('#f-val', form);
-    const ivaField = $('#f-iva', form);
-    const reteField = $('#f-retencion', form);
-    const hipoconsumoField = $('#f-hipoconsumo', form);
-    const icaField = $('#f-ica', form);
-    const canceladoField = $('#f-cancelado', form);
-    const aplicaIva = $('#aplica-iva', form);
-    const aplicaRetencion = $('#aplica-retencion', form);
-    const aplicaHipoconsumo = $('#aplica-hipoconsumo', form);
-    const aplicaIca = $('#aplica-ica', form);
-    const money = value => (Math.round((Number(value) + Number.EPSILON) * 100) / 100).toFixed(2);
-    const actualizarTotales = () => {
-      const base = Number.parseFloat(valorFactura?.value || '0');
-      if (!Number.isFinite(base) || base < 0) {
-        [ivaField, reteField, hipoconsumoField, icaField, canceladoField].forEach(field => { if (field) field.value = ''; });
-        return;
+    const rows = $('#impuestos-filas', form), payload = $('#impuestos-json', form);
+    const rates = { IVA: [0, 5, 19], IMPOCONSUMO: [4, 8, 16], RETEFUENTE: [0.5, 1, 1.5, 2, 2.5, 3.5, 4], RETEICA: [], RETEIVA: [15] };
+    const money = value => '$' + (Math.round((Number(value) + Number.EPSILON) * 100) / 100).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const addRow = (initial = null) => {
+      if (rows.children.length >= 30) return U.toast('Puedes agregar máximo 30 impuestos.', 'error');
+      const row = document.createElement('div'); row.className = 'impuesto-row';
+      row.innerHTML = '<label>Tipo<select class="tax-type"><option value="IVA">IVA</option><option value="IMPOCONSUMO">Impoconsumo</option><option value="RETEFUENTE">ReteFuente</option><option value="RETEICA">ReteICA</option><option value="RETEIVA">ReteIVA</option></select></label><label>Tarifa<select class="tax-rate"></select><input class="tax-custom" type="number" min="0.0001" max="100" step="0.0001" placeholder="Tarifa %" hidden></label><label>Base<input class="tax-base" readonly></label><label>Signo<input class="tax-sign" readonly></label><label>Valor calculado<input class="tax-value" readonly></label><button type="button" class="btn btn-ghost tax-remove" aria-label="Eliminar impuesto">Eliminar</button>';
+      rows.append(row);
+      const type = $('.tax-type', row), rate = $('.tax-rate', row), custom = $('.tax-custom', row);
+      if (initial && initial.tipo) type.value = initial.tipo;
+      const configure = () => {
+        const kind = type.value, choices = rates[kind];
+        rate.replaceChildren(...choices.map(value => { const option = document.createElement('option'); option.value = value; option.textContent = value + '%'; return option; }));
+        if (kind === 'RETEICA') { const option = document.createElement('option'); option.value = 'custom'; option.textContent = 'Personalizada'; rate.append(option); rate.value = 'custom'; }
+        custom.hidden = kind !== 'RETEICA' || rate.value !== 'custom';
+        if (custom.hidden) custom.value = '';
+        update();
+      };
+      type.addEventListener('change', configure); rate.addEventListener('change', configure); custom.addEventListener('input', update);
+      $('.tax-remove', row).addEventListener('click', () => { row.remove(); update(); });
+      configure();
+      if (initial && initial.tarifa !== undefined) {
+        const desired = String(initial.tarifa);
+        if ([...rate.options].some(option => option.value === desired)) rate.value = desired;
+        else if (type.value === 'RETEICA') { rate.value = 'custom'; custom.value = desired; }
+        configure();
       }
-      const iva = aplicaIva?.checked ? base * Number(form.dataset.ivaRate || '0.19') : 0;
-      const rete = aplicaRetencion?.checked ? base * Number(form.dataset.reteRate || '0.025') : 0;
-      const hipoconsumo = aplicaHipoconsumo?.checked ? base * Number(form.dataset.hipoconsumoRate || '0.08') : 0;
-      const ica = aplicaIca?.checked ? base * Number(form.dataset.icaRate || '0.01') : 0;
-      if (ivaField) ivaField.value = money(iva);
-      if (reteField) reteField.value = money(rete);
-      if (hipoconsumoField) hipoconsumoField.value = money(hipoconsumo);
-      if (icaField) icaField.value = money(ica);
-      if (canceladoField) canceladoField.value = money(base + iva + hipoconsumo + ica - rete);
     };
-    valorFactura?.addEventListener('input', actualizarTotales);
-    [aplicaIva, aplicaRetencion, aplicaHipoconsumo, aplicaIca].forEach(casilla => casilla?.addEventListener('change', actualizarTotales));
-    actualizarTotales();
+    const update = () => {
+      const subtotal = Math.max(0, Number(valorFactura?.value || 0)), entries = [];
+      const iva = [...rows.children].filter(row => $('.tax-type', row).value === 'IVA').reduce((sum, row) => {
+        const select = $('.tax-rate', row), custom = $('.tax-custom', row);
+        const rate = select.value === 'custom' ? Number(custom.value || 0) : Number(select.value || 0);
+        return sum + Math.round((subtotal * rate / 100 + Number.EPSILON) * 100) / 100;
+      }, 0);
+      let positive = 0, negative = 0;
+      [...rows.children].forEach(row => {
+        const type = $('.tax-type', row).value, rateSelect = $('.tax-rate', row), custom = $('.tax-custom', row);
+        const tarifa = rateSelect.value === 'custom' ? Number(custom.value || 0) : Number(rateSelect.value || 0);
+        const baseType = type === 'RETEIVA' ? 'iva' : 'subtotal', base = baseType === 'iva' ? iva : subtotal;
+        const sign = ['RETEFUENTE', 'RETEICA', 'RETEIVA'].includes(type) ? -1 : 1;
+        const value = Math.round((base * tarifa / 100 + Number.EPSILON) * 100) / 100;
+        $('.tax-base', row).value = baseType === 'iva' ? 'IVA: ' + money(base) : money(base);
+        $('.tax-sign', row).value = sign > 0 ? '+' : '−'; $('.tax-value', row).value = money(value);
+        entries.push({ tipo: type, tarifa, base: baseType });
+        if (sign > 0) positive += value; else negative += value;
+      });
+      payload.value = JSON.stringify(entries);
+      $('#resumen-subtotal', form).textContent = money(subtotal); $('#resumen-impuestos', form).textContent = money(positive);
+      $('#resumen-factura', form).textContent = money(subtotal + positive); $('#resumen-retenciones', form).textContent = money(negative);
+      $('#resumen-neto', form).textContent = money(subtotal + positive - negative);
+    };
+    $('#agregar-impuesto', form)?.addEventListener('click', addRow);
+    valorFactura?.addEventListener('input', update);
+    let previos = [];
+    try { previos = JSON.parse(payload.value || '[]'); } catch (_) { previos = []; }
+    if (Array.isArray(previos) && previos.length) previos.forEach(addRow);
+    else addRow();
+    update();
 
     let modo = 'legalizar';
     const modoInput = $('#modo-envio', form);

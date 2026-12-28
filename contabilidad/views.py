@@ -16,6 +16,7 @@ from django.core.paginator import Paginator
 from django.core.mail import send_mail
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from django.db.models import Q, Count, Max, Sum
+from django.db import transaction
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
@@ -25,7 +26,7 @@ from django.views.decorators.http import require_POST
 import openpyxl
 
 from .models import (
-    Usuario, CentroCosto, ConceptoGasto, PeriodoContable, Consumo, Soporte,
+    Usuario, CentroCosto, ConceptoGasto, PeriodoContable, Consumo, Soporte, FacturaImpuesto,
     SolicitudExcepcion, Notificacion, LogAuditoria, Configuracion, obtener_config,
     ESTADOS_PENDIENTES, ESTADOS_APROBADOS, normalizar_correo_utipec,
 )
@@ -33,7 +34,7 @@ from .reglas_negocio import (
     validar_reglas_carga,
     obtener_o_crear_periodo,
     calcular_tasa_aprobacion,
-    calcular_valores_legalizacion,
+    calcular_impuestos_legalizacion,
     asegurar_conceptos_gasto_estandar,
 )
 
@@ -239,13 +240,13 @@ def panel_campo(request):
             valor_decimal = None
             valor_valido = False
 
-        valores_calculados = calcular_valores_legalizacion(
-            valor_decimal or 0,
-            aplica_iva=request.POST.get('aplica_iva') == 'on',
-            aplica_retencion=request.POST.get('aplica_retencion') == 'on',
-            aplica_hipoconsumo=request.POST.get('aplica_hipoconsumo') == 'on',
-            aplica_ica=request.POST.get('aplica_ica') == 'on',
-        )
+        try:
+            filas_impuesto, resumen_impuestos = calcular_impuestos_legalizacion(
+                valor_decimal or 0, request.POST.get('impuestos_json', '[]')
+            )
+        except ValueError as exc:
+            filas_impuesto, resumen_impuestos = [], None
+            messages.error(request, str(exc))
 
         # Subsanar consumo rechazado (HU-005)
         if accion == 'subsanar':
@@ -296,6 +297,8 @@ def panel_campo(request):
         elif not valor_valido:
             messages.error(request, "El valor total debe ser un número mayor que cero.")
             datos_previos = request.POST
+        elif resumen_impuestos is None:
+            datos_previos = request.POST
         elif not ConceptoGasto.objects.filter(id=concepto_id, activo=True).exists() or not CentroCosto.objects.filter(id=centro_costo_id, activo=True).exists():
             messages.error(request, "Selecciona un concepto y un centro de costo válidos.")
             datos_previos = request.POST
@@ -328,13 +331,17 @@ def panel_campo(request):
 
                 if puede_crear:
                     periodo = obtener_o_crear_periodo(fecha_emision)
-                    consumo = Consumo.objects.create(
-                        usuario=usuario, periodo=periodo, concepto_id=concepto_id,
-                        centro_costo_id=centro_costo_id, fecha_emision=fecha_emision,
-                        numero_factura=numero_factura, nit_proveedor=nit_proveedor,
-                        nombre_proveedor=nombre_proveedor, valor_total=valor_decimal,
-                        estado=estado_inicial, es_extemporaneo=marca_extemp
-                    )
+                    with transaction.atomic():
+                        consumo = Consumo.objects.create(
+                            usuario=usuario, periodo=periodo, concepto_id=concepto_id,
+                            centro_costo_id=centro_costo_id, fecha_emision=fecha_emision,
+                            numero_factura=numero_factura, nit_proveedor=nit_proveedor,
+                            nombre_proveedor=nombre_proveedor, valor_total=resumen_impuestos['total_factura'],
+                            estado=estado_inicial, es_extemporaneo=marca_extemp
+                        )
+                        FacturaImpuesto.objects.bulk_create([
+                            FacturaImpuesto(consumo=consumo, **fila) for fila in filas_impuesto
+                        ])
                     guardar_soporte_fisico(consumo, archivo)
                     if marca_extemp:
                         SolicitudExcepcion.objects.create(
@@ -347,7 +354,8 @@ def panel_campo(request):
                         accion=accion_log,
                         detalle=(
                             f"Factura {numero_factura} · {nombre_proveedor} · ${valor_total} · "
-                            f"Valor cancelado: ${valores_calculados['valor_cancelado']}"
+                            f"Subtotal: ${resumen_impuestos['subtotal']} · Total factura: ${resumen_impuestos['total_factura']} · "
+                            f"Neto a pagar: ${resumen_impuestos['neto']}"
                         )
                     )
                     if modo_envio == 'guardar':

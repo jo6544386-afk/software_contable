@@ -132,6 +132,22 @@ class Consumo(models.Model):
         return next((s for s in self.soportes.all() if s.estado_archivo == 'ACTIVO'), None)
 
 
+class FacturaImpuesto(models.Model):
+    """Detalle de impuestos calculados para una legalización de factura."""
+    TIPOS = [('IVA', 'IVA'), ('IMPOCONSUMO', 'Impoconsumo'), ('RETEFUENTE', 'ReteFuente'),
+             ('RETEICA', 'ReteICA'), ('RETEIVA', 'ReteIVA')]
+    consumo = models.ForeignKey(Consumo, on_delete=models.CASCADE, related_name='impuestos')
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    base = models.DecimalField(max_digits=15, decimal_places=2)
+    tarifa = models.DecimalField(max_digits=7, decimal_places=4)
+    signo = models.SmallIntegerField()  # +1 suma; -1 retención
+    valor = models.DecimalField(max_digits=15, decimal_places=2)
+
+    class Meta:
+        managed = False
+        db_table = 'facturas_impuestos'
+
+
 class Soporte(models.Model):
     consumo = models.ForeignKey(Consumo, on_delete=models.CASCADE, related_name='soportes')
     nombre_archivo = models.CharField(max_length=255)
