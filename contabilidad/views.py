@@ -76,7 +76,8 @@ def rol_requerido(rol):
             usuario = get_usuario_sesion(request)
             if not usuario:
                 return _respuesta_sin_cache(redirect('login'))
-            if usuario.rol_menu != rol:
+            roles_permitidos = {rol, 'admin'} if rol == 'asistente' else {rol}
+            if usuario.rol_menu not in roles_permitidos:
                 messages.error(request, "No tiene permisos para acceder a esa sección.")
                 return _respuesta_sin_cache(redirect(RUTA_POR_ROL[usuario.rol_menu]))
             request.usuario = usuario

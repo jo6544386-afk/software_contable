@@ -51,16 +51,17 @@
             {% if notif_sin_leer %}<span class="dot" aria-label="{{ notif_sin_leer }} sin leer"></span>{% endif %}
           </a>
           <a href="{% url 'perfil' %}" class="{% if request.resolver_match.url_name == 'perfil' %}activo{% endif %}"><svg class="icon"><use href="#i-user"/></svg>Perfil</a>
-        {% elif usuario.rol_menu == 'asistente' %}
-          <a href="{% url 'bandeja_consumos' %}" class="{% if request.GET.seccion != 'exportar' and request.GET.seccion != 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-list"/></svg>Bandeja de consumos</a>
-          <a href="{% url 'panel_contabilidad' %}?seccion=exportar" class="{% if request.GET.seccion == 'exportar' %}activo{% endif %}"><svg class="icon"><use href="#i-export"/></svg>Exportar a Helisa</a>
-          <a href="{% url 'panel_contabilidad' %}?seccion=usuarios" class="{% if request.GET.seccion == 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-users"/></svg>Usuarios en campo</a>
-        {% else %}
-          <a href="{% url 'panel_admin' %}?seccion=dashboard" class="{% if request.GET.seccion == 'dashboard' or not request.GET.seccion %}activo{% endif %}"><svg class="icon"><use href="#i-home"/></svg>Dashboard</a>
-          <a href="{% url 'panel_admin' %}?seccion=excepciones" class="{% if request.GET.seccion == 'excepciones' %}activo{% endif %}"><svg class="icon"><use href="#i-shield"/></svg>Excepciones</a>
-          <a href="{% url 'panel_admin' %}?seccion=usuarios" class="{% if request.GET.seccion == 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-users"/></svg>Usuarios</a>
-          <a href="{% url 'panel_admin' %}?seccion=periodos" class="{% if request.GET.seccion == 'periodos' %}activo{% endif %}"><svg class="icon"><use href="#i-calendar"/></svg>Periodos</a>
-          <a href="{% url 'panel_admin' %}?seccion=reportes" class="{% if request.GET.seccion == 'reportes' %}activo{% endif %}"><svg class="icon"><use href="#i-chart"/></svg>Reportes</a>
+        {% elif usuario.rol_menu == 'asistente' or usuario.rol_menu == 'admin' %}
+          <a href="{% url 'bandeja_consumos' %}" class="{% if request.resolver_match.url_name != 'panel_admin' and request.GET.seccion != 'exportar' and request.GET.seccion != 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-list"/></svg>Bandeja de consumos</a>
+          <a href="{% url 'panel_contabilidad' %}?seccion=exportar" class="{% if request.resolver_match.url_name != 'panel_admin' and request.GET.seccion == 'exportar' %}activo{% endif %}"><svg class="icon"><use href="#i-export"/></svg>Exportar a Helisa</a>
+          <a href="{% url 'panel_contabilidad' %}?seccion=usuarios" class="{% if request.resolver_match.url_name != 'panel_admin' and request.GET.seccion == 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-users"/></svg>Usuarios en campo</a>
+          {% if usuario.rol_menu == 'admin' %}
+          <a href="{% url 'panel_admin' %}?seccion=dashboard" class="{% if request.resolver_match.url_name == 'panel_admin' and request.GET.seccion == 'dashboard' or request.resolver_match.url_name == 'panel_admin' and not request.GET.seccion %}activo{% endif %}"><svg class="icon"><use href="#i-home"/></svg>Dashboard</a>
+          <a href="{% url 'panel_admin' %}?seccion=excepciones" class="{% if request.resolver_match.url_name == 'panel_admin' and request.GET.seccion == 'excepciones' %}activo{% endif %}"><svg class="icon"><use href="#i-shield"/></svg>Excepciones</a>
+          <a href="{% url 'panel_admin' %}?seccion=usuarios" class="{% if request.resolver_match.url_name == 'panel_admin' and request.GET.seccion == 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-users"/></svg>Usuarios</a>
+          <a href="{% url 'panel_admin' %}?seccion=periodos" class="{% if request.resolver_match.url_name == 'panel_admin' and request.GET.seccion == 'periodos' %}activo{% endif %}"><svg class="icon"><use href="#i-calendar"/></svg>Periodos</a>
+          <a href="{% url 'panel_admin' %}?seccion=reportes" class="{% if request.resolver_match.url_name == 'panel_admin' and request.GET.seccion == 'reportes' %}activo{% endif %}"><svg class="icon"><use href="#i-chart"/></svg>Reportes</a>
+          {% endif %}
         {% endif %}
         <span class="spacer"></span>
         <form method="post" action="{% url 'logout' %}" class="logout-form">
