@@ -16,6 +16,7 @@ urlpatterns = [
     path('contabilidad/bandeja/', views.panel_contabilidad, name='bandeja_consumos'),
     path('contabilidad/exportar/', views.panel_contabilidad, name='vista_exportar_helisa'),
     path('contabilidad/usuarios-campo/', views.panel_contabilidad, name='usuarios_campo_asistente'),
+    path('contabilidad/soportes/<int:soporte_id>/', views.ver_soporte_inline, name='ver_soporte_inline'),
     path('contabilidad/exportar-helisa/', views.exportar_helisa, name='exportar_helisa'),
     path('contabilidad/depurar-soportes/', views.depurar_soportes_helisa, name='depurar_soportes'),
     path('administracion/', views.panel_admin, name='panel_admin'),

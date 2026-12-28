@@ -1,14 +1,18 @@
 import json
+import mimetypes
 import os
 import secrets
+from io import BytesIO
+from zipfile import BadZipFile
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, date
 from functools import wraps
+from xml.etree.ElementTree import ParseError
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.contrib import messages
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
@@ -23,7 +27,9 @@ from django.utils.cache import patch_cache_control
 from django.contrib.auth.hashers import check_password, make_password
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 import openpyxl
+from openpyxl.utils.exceptions import InvalidFileException
 
 from .models import (
     Usuario, CentroCosto, ConceptoGasto, PeriodoContable, Consumo, Soporte, FacturaImpuesto,
@@ -493,6 +499,25 @@ def guardar_soporte_fisico(consumo, archivo):
     )
 
 
+@rol_requerido('asistente')
+@xframe_options_sameorigin
+def ver_soporte_inline(request, soporte_id):
+    """Sirve un soporte activo inline y permite embeberlo solo desde este origen."""
+    soporte = get_object_or_404(Soporte, id=soporte_id, estado_archivo='ACTIVO')
+    storage = FileSystemStorage(location=settings.MEDIA_ROOT)
+    try:
+        archivo = storage.open(soporte.ruta_archivo, 'rb')
+    except (FileNotFoundError, OSError):
+        raise Http404('El archivo de soporte no está disponible.')
+    content_type = mimetypes.guess_type(soporte.nombre_archivo)[0] or 'application/octet-stream'
+    return FileResponse(
+        archivo,
+        as_attachment=False,
+        filename=os.path.basename(soporte.nombre_archivo),
+        content_type=content_type,
+    )
+
+
 # ==================== ASISTENTE CONTABLE Y HELISA (HU-002, 014) ====================
 @rol_requerido('asistente')
 def panel_contabilidad(request):
@@ -680,12 +705,22 @@ def exportar_helisa(request):
     ruta_plantilla = os.path.join(
         settings.BASE_DIR, 'contabilidad', 'plantillas_excel', 'plantilla_helisa.xlsx'
     )
-    if not os.path.exists(ruta_plantilla):
-        messages.error(request, "No se encontró plantilla_helisa.xlsx en contabilidad/plantillas_excel/.")
-        return redirect(f"{reverse('panel_contabilidad')}?seccion=exportar")
-
-    wb = openpyxl.load_workbook(ruta_plantilla)
-    ws = wb['Carga_Helisa'] if 'Carga_Helisa' in wb.sheetnames else wb.active
+    encabezados = [
+        'Tipo registro', 'Fecha', 'Número documento', 'NIT', 'Beneficiario',
+        'Cuenta Helisa', 'Centro de costo', 'Concepto', 'Valor', 'ID consumo',
+    ]
+    try:
+        wb = openpyxl.load_workbook(ruta_plantilla)
+        if 'Carga_Helisa' in wb.sheetnames:
+            ws = wb['Carga_Helisa']
+        else:
+            ws = wb.create_sheet('Carga_Helisa')
+            ws.append(encabezados)
+    except (OSError, EOFError, BadZipFile, InvalidFileException, ParseError, ValueError, KeyError):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Carga_Helisa'
+        ws.append(encabezados)
 
     fila = 2  # Ajusta si tu plantilla tiene título/logo antes de los datos
     for c in lista_aprobados:
@@ -703,24 +738,24 @@ def exportar_helisa(request):
         fila += 1
 
     ahora = timezone.now()
+    nombre_archivo = f"legalizaciones_helisa_{ahora.strftime('%Y%m%d_%H%M')}.xlsx"
+    salida = BytesIO()
+    wb.save(salida)
+    response = HttpResponse(
+        salida.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{nombre_archivo}"'
     Consumo.objects.filter(id__in=[c.id for c in lista_aprobados]).update(
         exportado_helisa=True,
         fecha_exportacion_helisa=ahora,
     )
-
     LogAuditoria.objects.create(
         usuario=usuario,
         tabla_afectada='consumos',
         accion='EXPORTACION_HELISA',
         detalle=f"Exportados {len(lista_aprobados)} consumos con formato Helisa.",
     )
-
-    nombre_archivo = f"legalizaciones_helisa_{ahora.strftime('%Y%m%d_%H%M')}.xlsx"
-    response = HttpResponse(
-        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    )
-    response['Content-Disposition'] = f'attachment; filename="{nombre_archivo}"'
-    wb.save(response)
     return response
 
 

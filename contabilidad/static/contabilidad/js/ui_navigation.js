@@ -89,19 +89,6 @@
       }, true);
     });
     const burger = document.getElementById('btn-burger');
-    const back = document.getElementById('btn-back');
-    const path = window.location.pathname.replace(/\/+$/, '/') || '/';
-    const search = new URLSearchParams(window.location.search);
-    const secondaryPaths = new Set([
-      '/campo/mis-consumos/', '/campo/historial/', '/campo/notificaciones/', '/campo/perfil/'
-    ]);
-    const isAdminSecondary = path === '/administracion/' && location.hash && location.hash !== '#sec-dashboard';
-    const isSecondary = secondaryPaths.has(path) || search.has('seccion') || isAdminSecondary;
-    if (back) {
-      const fallback = path.startsWith('/campo/') ? '/campo/' : path.startsWith('/contabilidad/') ? '/contabilidad/' : '/administracion/';
-      back.href = fallback;
-      back.hidden = !isSecondary;
-    }
     burger?.setAttribute('aria-expanded', 'true');
     burger?.setAttribute('aria-pressed', 'true');
     burger?.addEventListener('click', window.toggleSidebar);

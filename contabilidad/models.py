@@ -1,5 +1,5 @@
-from django.conf import settings
 from django.db import models
+from django.urls import reverse
 
 ESTADOS_PENDIENTES = ['PENDIENTE', 'EXTEMPORANEO_PENDIENTE']
 ESTADOS_APROBADOS = ['APROBADO', 'APROBADO_EXTEMPORANEO']
@@ -165,7 +165,7 @@ class Soporte(models.Model):
     @property
     def url(self):
         """URL pública del archivo (corrige las barras invertidas de Windows)."""
-        return settings.MEDIA_URL + self.ruta_archivo.replace('\\', '/')
+        return reverse('ver_soporte_inline', args=[self.pk])
 
 
 class SolicitudExcepcion(models.Model):

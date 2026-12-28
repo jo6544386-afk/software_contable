@@ -1,4 +1,5 @@
 {% extends 'contabilidad/base_layout.html' %}
+{% load static %}
 {% block title %}Bandeja Contable - UTIPEC{% endblock %}
 
 {% block menu_lateral %}
@@ -86,7 +87,7 @@
                             data-concepto="{{ c.concepto.cuenta_helisa }} - {{ c.concepto.nombre }}"
                             data-centro="{{ c.centro_costo.codigo }} - {{ c.centro_costo.nombre }}"
                             data-estado="{{ c.estado_label }}"
-                            data-valor="{{ c.valor_total }}"
+                            data-valor="{{ c.valor_total|stringformat:'s' }}"
                             data-soportes="{{ c.soportes_json|escape }}">
                             👁 Revisar
                         </button>
@@ -140,7 +141,7 @@
 
                 <div class="review-support">
                     <div class="review-support-heading"><div><h4><span class="review-icon">↗</span>Documento enviado</h4><small id="nombreSoporte">Soporte adjunto por el funcionario</small></div><span class="support-status">ACTIVO</span></div>
-                    <div class="document-viewer" id="visorSoporte"><button type="button" class="viewer-nav viewer-prev" id="soporteAnterior" aria-label="Soporte anterior">‹</button><div class="viewer-stage"><div class="document-empty">El documento no está disponible.</div><img id="imagenSoporte" alt="Documento adjunto" hidden><iframe id="frameSoporte" title="Vista previa del soporte" hidden></iframe></div><button type="button" class="viewer-nav viewer-next" id="soporteSiguiente" aria-label="Siguiente soporte">›</button><div class="viewer-counter" id="contadorSoporte">0 / 0</div></div>
+                    <div class="document-viewer" id="visorSoporte"><button type="button" class="viewer-nav viewer-prev" id="soporteAnterior" aria-label="Soporte anterior">‹</button><div class="viewer-stage"><div class="document-empty" id="visorEstado">El documento no está disponible.</div><div class="document-empty" id="visorFallback" hidden></div><img id="imagenSoporte" alt="Documento adjunto" hidden><iframe id="frameSoporte" title="Vista previa del soporte" hidden></iframe><pre id="xmlSoporte" class="xml-viewer" hidden></pre></div><button type="button" class="viewer-nav viewer-next" id="soporteSiguiente" aria-label="Siguiente soporte">›</button><div class="viewer-counter" id="contadorSoporte">0 / 0</div></div>
                     <a id="linkDescarga" href="#" target="_blank" rel="noopener" class="btn btn-sky download-support">Abrir documento completo</a>
                 </div>
 
@@ -236,77 +237,8 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'contabilidad/js/contable_visor.js' %}?v=20261228-soportes-v1"></script>
 <script>
-    document.querySelectorAll('.btn-ver-detalle').forEach(btn => {
-        btn.addEventListener('click', function() {
-            document.getElementById('panelDetalle').style.display = 'block';
-            document.getElementById('det_titulo_id').innerText = this.dataset.id;
-            document.getElementById('det_consumo_id').value = this.dataset.id;
-            document.getElementById('det_usuario').innerText = this.dataset.usuario;
-            document.getElementById('det_fecha').innerText = this.dataset.fecha;
-            document.getElementById('det_concepto').innerText = this.dataset.concepto;
-            document.getElementById('det_centro').innerText = this.dataset.centro;
-            document.getElementById('det_estado_info').innerText = this.dataset.estado;
-            document.getElementById('det_proveedor_text').innerText = this.dataset.proveedor;
-            document.getElementById('det_nit_text').innerText = this.dataset.nit;
-            document.getElementById('det_factura_text').innerText = this.dataset.factura;
-            document.getElementById('det_valor_text').innerText = Number(this.dataset.valor || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
-            document.getElementById('det_factura').value = this.dataset.factura;
-            document.getElementById('det_nit').value = this.dataset.nit;
-            document.getElementById('det_proveedor').value = this.dataset.proveedor;
-            document.getElementById('det_valor').value = this.dataset.valor.replace(',', '.');
-
-            const urlSoporte = this.dataset.soporte;
-            const visor = document.getElementById('visorSoporte');
-            const imagen = document.getElementById('imagenSoporte');
-            const frame = document.getElementById('frameSoporte');
-            const empty = visor.querySelector('.document-empty');
-            const link = document.getElementById('linkDescarga');
-            const nombre = document.getElementById('nombreSoporte');
-            const contador = document.getElementById('contadorSoporte');
-            const anterior = document.getElementById('soporteAnterior');
-            const siguiente = document.getElementById('soporteSiguiente');
-            let soportes = [];
-            try { soportes = JSON.parse(this.dataset.soportes || '[]'); } catch (_) { soportes = []; }
-            let soporteActual = 0;
-            const mostrarSoporte = indice => {
-                imagen.hidden = true;
-                frame.hidden = true;
-                empty.hidden = true;
-                imagen.removeAttribute('src');
-                frame.removeAttribute('src');
-                const soporte = soportes[indice];
-                if (!soporte) {
-                    empty.innerText = 'Soporte depurado tras carga en Helisa.';
-                    empty.hidden = false;
-                    nombre.innerText = 'Soporte no disponible';
-                    contador.innerText = '0 / 0';
-                    link.style.display = 'none';
-                    anterior.hidden = true;
-                    siguiente.hidden = true;
-                    return;
-                }
-                nombre.innerText = soporte.nombre || 'Soporte adjunto por el funcionario';
-                contador.innerText = `${indice + 1} / ${soportes.length}`;
-                if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(soporte.nombre || soporte.url)) {
-                    imagen.src = soporte.url;
-                    imagen.hidden = false;
-                } else {
-                    frame.src = soporte.url;
-                    frame.hidden = false;
-                }
-                link.href = soporte.url;
-                link.style.display = 'inline-flex';
-                anterior.hidden = soportes.length < 2;
-                siguiente.hidden = soportes.length < 2;
-            };
-            anterior.onclick = () => { soporteActual = (soporteActual - 1 + soportes.length) % soportes.length; mostrarSoporte(soporteActual); };
-            siguiente.onclick = () => { soporteActual = (soporteActual + 1) % soportes.length; mostrarSoporte(soporteActual); };
-            mostrarSoporte(soporteActual);
-            document.getElementById('panelDetalle').scrollIntoView({ behavior: 'smooth' });
-        });
-    });
-
     const exportChecks = [...document.querySelectorAll('#exportForm input[name="ids"]')];
     const selectAllExport = document.getElementById('selectAllExport');
     const exportSelected = document.getElementById('exportSelected');

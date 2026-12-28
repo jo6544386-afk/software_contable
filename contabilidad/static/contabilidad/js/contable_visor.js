@@ -1,60 +1,136 @@
-document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('.btn-ver-detalle').forEach(btn => {
-        btn.addEventListener('click', function () {
-            const panel = document.getElementById('panelDetalle');
+document.addEventListener('DOMContentLoaded', () => {
+    const $ = id => document.getElementById(id);
+    const fileExtension = name => {
+        const clean = String(name || '').split(/[?#]/, 1)[0];
+        const match = clean.match(/\.([a-z0-9]+)$/i);
+        return match ? match[1].toLowerCase() : '';
+    };
+    const formatXml = source => {
+        const parsed = new DOMParser().parseFromString(source, 'application/xml');
+        if (parsed.querySelector('parsererror')) throw new Error('El XML no tiene un formato válido.');
+        const serialized = new XMLSerializer().serializeToString(parsed);
+        let depth = 0;
+        return serialized.replace(/>\s*</g, '>\n<').split('\n').map(part => {
+            const line = part.trim();
+            if (!line) return '';
+            if (/^<\//.test(line)) depth = Math.max(0, depth - 1);
+            const formatted = `${'  '.repeat(depth)}${line}`;
+            if (/^<[^!?/][^>]*[^/]?>$/.test(line) && !/^<[^>]+>[^<]+<\//.test(line)) depth += 1;
+            return formatted;
+        }).filter(Boolean).join('\n');
+    };
+
+    document.querySelectorAll('.btn-ver-detalle').forEach(button => {
+        button.addEventListener('click', () => {
+            const panel = $('panelDetalle');
             panel.style.display = 'block';
+            $('det_titulo_id').textContent = button.dataset.id;
+            $('det_consumo_id').value = button.dataset.id;
+            $('det_usuario').textContent = button.dataset.usuario;
+            $('det_fecha').textContent = button.dataset.fecha;
+            $('det_concepto').textContent = button.dataset.concepto;
+            $('det_centro').textContent = button.dataset.centro;
+            $('det_estado_info').textContent = button.dataset.estado;
+            $('det_proveedor_text').textContent = button.dataset.proveedor;
+            $('det_nit_text').textContent = button.dataset.nit;
+            $('det_factura_text').textContent = button.dataset.factura;
 
-            document.getElementById('det_titulo_id').innerText = this.dataset.id;
-            document.getElementById('det_consumo_id').value = this.dataset.id;
-            document.getElementById('det_usuario').innerText = this.dataset.usuario;
-            document.getElementById('det_fecha').innerText = this.dataset.fecha;
-            document.getElementById('det_proveedor_text').innerText = this.dataset.proveedor;
-            document.getElementById('det_nit_text').innerText = this.dataset.nit;
-            document.getElementById('det_factura_text').innerText = this.dataset.factura;
-            document.getElementById('det_concepto').innerText = this.dataset.concepto;
-            document.getElementById('det_centro').innerText = this.dataset.centro;
-            document.getElementById('det_valor_text').innerText = new Intl.NumberFormat('es-CO', {
-                style: 'currency', currency: 'COP', maximumFractionDigits: 0
-            }).format(Number(this.dataset.valor || 0));
-            document.getElementById('det_estado_info').innerText = this.dataset.estado;
-            document.getElementById('det_factura').value = this.dataset.factura;
-            document.getElementById('det_nit').value = this.dataset.nit;
-            document.getElementById('det_proveedor').value = this.dataset.proveedor;
-            document.getElementById('det_valor').value = this.dataset.valor.replace(',', '.');
+            const rawValue = String(button.dataset.valor || '0').trim().replace(',', '.');
+            const numericValue = Number(rawValue);
+            $('det_valor_text').textContent = Number.isFinite(numericValue)
+                ? new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(numericValue)
+                : '$0';
+            $('det_factura').value = button.dataset.factura || '';
+            $('det_nit').value = button.dataset.nit || '';
+            $('det_proveedor').value = button.dataset.proveedor || '';
+            $('det_valor').value = Number.isFinite(numericValue) ? numericValue.toFixed(2) : '';
 
-            const urlSoporte = this.dataset.soporte;
-            const visor = document.getElementById('visorSoporte');
-            const imagen = document.getElementById('imagenSoporte');
-            const frame = document.getElementById('frameSoporte');
-            const empty = visor.querySelector('.document-empty');
-            const link = document.getElementById('linkDescarga');
-            const nombre = document.getElementById('nombreSoporte');
-            const archivo = this.dataset.soporteNombre || '';
+            const image = $('imagenSoporte');
+            const frame = $('frameSoporte');
+            const xml = $('xmlSoporte');
+            const state = $('visorEstado');
+            const fallback = $('visorFallback');
+            const link = $('linkDescarga');
+            const name = $('nombreSoporte');
+            const counter = $('contadorSoporte');
+            const previous = $('soporteAnterior');
+            const next = $('soporteSiguiente');
+            let supports = [];
+            try { supports = JSON.parse(button.dataset.soportes || '[]'); } catch (_) { supports = []; }
+            let current = 0;
+            let renderId = 0;
+            let pdfTimer;
 
-            imagen.hidden = true;
-            frame.hidden = true;
-            empty.hidden = true;
-            imagen.removeAttribute('src');
-            frame.removeAttribute('src');
-            nombre.innerText = archivo || 'Soporte adjunto por el funcionario';
-
-            if (urlSoporte) {
-                const esImagen = /\.(png|jpe?g|gif|webp|bmp)$/i.test(archivo || urlSoporte);
-                if (esImagen) {
-                    imagen.src = urlSoporte;
-                    imagen.hidden = false;
-                } else {
-                    frame.src = urlSoporte;
-                    frame.hidden = false;
+            const hidePreviews = () => {
+                image.hidden = true;
+                frame.hidden = true;
+                xml.hidden = true;
+                state.hidden = true;
+                fallback.hidden = true;
+                image.removeAttribute('src');
+                frame.removeAttribute('src');
+                xml.textContent = '';
+                clearTimeout(pdfTimer);
+            };
+            const showFallback = (message, id) => {
+                if (id !== renderId) return;
+                fallback.textContent = message;
+                fallback.hidden = false;
+            };
+            const showSupport = async index => {
+                const id = ++renderId;
+                hidePreviews();
+                const support = supports[index];
+                if (!support || !support.url) {
+                    state.textContent = supports.length ? 'El archivo no está disponible.' : 'Soporte depurado o no adjuntado.';
+                    state.hidden = false;
+                    name.textContent = 'Soporte no disponible';
+                    counter.textContent = `0 / ${supports.length}`;
+                    link.removeAttribute('href');
+                    link.style.display = 'none';
+                    previous.hidden = next.hidden = true;
+                    return;
                 }
-                link.href = urlSoporte;
-                link.style.display = 'inline-block';
-            } else {
-                empty.innerText = 'Soporte depurado tras carga en Helisa.';
-                empty.hidden = false;
-                link.style.display = 'none';
-            }
 
+                name.textContent = support.nombre || 'Soporte adjunto por el funcionario';
+                counter.textContent = `${index + 1} / ${supports.length}`;
+                link.href = support.url;
+                link.style.display = 'inline-flex';
+                previous.hidden = next.hidden = supports.length < 2;
+                const extension = fileExtension(support.nombre || support.url);
+
+                if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(extension)) {
+                    image.hidden = false;
+                    image.onerror = () => showFallback('No fue posible cargar la imagen. Usa “Abrir documento completo”.', id);
+                    image.src = support.url;
+                } else if (extension === 'pdf') {
+                    frame.hidden = false;
+                    frame.onload = () => { clearTimeout(pdfTimer); fallback.hidden = true; };
+                    frame.onerror = () => showFallback('El navegador no pudo mostrar el PDF aquí. Usa “Abrir documento completo”.', id);
+                    frame.src = `${support.url}#toolbar=1&navpanes=0`;
+                    pdfTimer = setTimeout(() => showFallback('Si la vista PDF no aparece, usa “Abrir documento completo”.', id), 5000);
+                } else if (extension === 'xml') {
+                    try {
+                        const response = await fetch(support.url, { credentials: 'same-origin' });
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        const source = await response.text();
+                        if (id !== renderId) return;
+                        xml.textContent = formatXml(source);
+                        xml.hidden = false;
+                    } catch (_) {
+                        showFallback('No fue posible cargar o interpretar el XML. Usa “Abrir documento completo”.', id);
+                    }
+                } else {
+                    state.textContent = extension
+                        ? `No hay vista previa disponible para archivos .${extension}. Usa “Abrir documento completo”.`
+                        : 'Formato de archivo desconocido. Usa “Abrir documento completo”.';
+                    state.hidden = false;
+                }
+            };
+
+            previous.onclick = () => { current = (current - 1 + supports.length) % supports.length; showSupport(current); };
+            next.onclick = () => { current = (current + 1) % supports.length; showSupport(current); };
+            showSupport(current);
             panel.scrollIntoView({ behavior: 'smooth' });
         });
     });
