@@ -1,4 +1,5 @@
 {% extends 'contabilidad/base_layout.html' %}
+{% load numeric_formats %}
 {% block title %}Dashboard Administrativo - UTIPEC{% endblock %}
 
 {% block menu_lateral %}
@@ -20,7 +21,7 @@
         <div class="admin-kpi admin-kpi-blue"><span>Total de cargas</span><strong>{{ total_cargas }}</strong><small>Registros en el sistema</small><svg class="icon"><use href="#i-list"></use></svg></div>
         <div class="admin-kpi admin-kpi-orange"><span>Pendientes</span><strong>{{ cargas_pendientes }}</strong><small>Requieren revisiÃ³n</small><svg class="icon"><use href="#i-clock"></use></svg></div>
         <div class="admin-kpi admin-kpi-green"><span>Tasa de aprobación</span><strong>{{ tasa_aprobacion }}%</strong><small>Cargas aprobadas</small><svg class="icon"><use href="#i-chart"></use></svg></div>
-        <div class="admin-kpi admin-kpi-navy"><span>Total ejecutado</span><strong>${{ total_ejecutado }}</strong><small>Consumos aprobados</small><svg class="icon"><use href="#i-check"></use></svg></div>
+        <div class="admin-kpi admin-kpi-navy"><span>Total ejecutado</span><strong>${{ total_ejecutado|numero_localizado }}</strong><small>Consumos aprobados</small><svg class="icon"><use href="#i-check"></use></svg></div>
     </div>
 
     <div class="card admin-recent-card">
@@ -136,7 +137,7 @@
             <tbody>
                 {% for e in excepciones %}
                 <tr>
-                    <td>#{{ e.consumo.id }} (${{ e.consumo.valor_total }})</td>
+                    <td>#{{ e.consumo.id }} (${{ e.consumo.valor_total|numero_localizado }})</td>
                     <td>{{ e.usuario_solicitante.nombre_completo }}</td>
                     <td>{{ e.justificacion }}</td>
                     <td><span class="exception-status exception-{{ e.estado|lower }}">{{ e.estado }}</span></td>
@@ -174,7 +175,7 @@
             </div>
             <aside class="report-filter-card"><h3>Filtros del reporte</h3><form method="GET"><input type="hidden" name="seccion" value="reportes"><label>Fecha desde<input type="date" name="fecha_desde" value="{{ fecha_desde }}"></label><label>Fecha hasta<input type="date" name="fecha_hasta" value="{{ fecha_hasta }}"></label><fieldset><legend>Tipo de reporte</legend><label class="report-radio"><input type="radio" name="tipo_reporte" value="todos" {% if tipo_reporte == 'todos' %}checked{% endif %}> Consolidado general</label><label class="report-radio"><input type="radio" name="tipo_reporte" value="extemporaneo" {% if tipo_reporte == 'extemporaneo' %}checked{% endif %}> Carga extemporánea</label><label class="report-radio"><input type="radio" name="tipo_reporte" value="regular" {% if tipo_reporte == 'regular' %}checked{% endif %}> Carga oportuna</label></fieldset><button type="submit" class="btn btn-primary report-filter-button">Aplicar filtros</button></form></aside>
         </div>
-        <div class="report-kpis"><div class="report-kpi report-kpi-blue"><span>Total de cargas</span><strong>{{ total_cargas }}</strong><small>En el periodo filtrado</small></div><div class="report-kpi report-kpi-orange"><span>Cargas pendientes</span><strong>{{ cargas_pendientes }}</strong><small>Requieren revisión</small></div><div class="report-kpi report-kpi-green"><span>Cargas aprobadas</span><strong>{{ total_aprobados_reporte }}</strong><small>Listas para Helisa</small></div><div class="report-kpi report-kpi-navy"><span>Valor ejecutado</span><strong>${{ total_ejecutado }}</strong><small>Valor aprobado</small></div></div>
+        <div class="report-kpis"><div class="report-kpi report-kpi-blue"><span>Total de cargas</span><strong>{{ total_cargas }}</strong><small>En el periodo filtrado</small></div><div class="report-kpi report-kpi-orange"><span>Cargas pendientes</span><strong>{{ cargas_pendientes }}</strong><small>Requieren revisión</small></div><div class="report-kpi report-kpi-green"><span>Cargas aprobadas</span><strong>{{ total_aprobados_reporte }}</strong><small>Listas para Helisa</small></div><div class="report-kpi report-kpi-navy"><span>Valor ejecutado</span><strong>${{ total_ejecutado|numero_localizado }}</strong><small>Valor aprobado</small></div></div>
     </div>
     <div class="reportes-legacy">
     <h2>Panel de reportes</h2>
@@ -185,14 +186,14 @@
                 <thead><tr><th>Código</th><th>Centro de Costos</th><th>Cargas</th><th>Aprobadas</th><th>Valor aprobado</th></tr></thead>
                 <tbody>
                     {% for cc in centros %}
-                    <tr><td>{{ cc.codigo }}</td><td>{{ cc.nombre }}</td><td>{{ cc.cargas_registradas }}</td><td>{{ cc.cargas_aprobadas }}</td><td>${{ cc.valor_aprobado|default:'0' }}</td></tr>
+                    <tr><td>{{ cc.codigo }}</td><td>{{ cc.nombre }}</td><td>{{ cc.cargas_registradas }}</td><td>{{ cc.cargas_aprobadas }}</td><td>${{ cc.valor_aprobado|default:'0'|numero_localizado }}</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
             <div class="kpi-grid" style="margin-top:16px;">
                 <div class="kpi"><span>Total Cargas</span><h2>{{ total_cargas }}</h2></div>
-                <div class="kpi" style="border-color:#f59e0b;"><span>Cargas Regulares</span><h2>${{ total_regular }}</h2></div>
-                <div class="kpi" style="border-color:#16a34a;"><span>Extemporáneos</span><h2>${{ total_extemp }}</h2></div>
+                <div class="kpi" style="border-color:#f59e0b;"><span>Cargas Regulares</span><h2>${{ total_regular|numero_localizado }}</h2></div>
+                <div class="kpi" style="border-color:#16a34a;"><span>Extemporáneos</span><h2>${{ total_extemp|numero_localizado }}</h2></div>
             </div>
         </div>
 
@@ -224,7 +225,7 @@
                     <td>{{ a.usuario.nombre_completo }}</td>
                     <td><strong>{{ a.accion }}</strong></td>
                     <td>{{ a.detalle }}</td>
-                    <td>{{ a.megabytes_liberados }} MB</td>
+                    <td>{{ a.megabytes_liberados|numero_mb }} MB</td>
                 </tr>
                 {% empty %}
                 <tr><td colspan="5">Sin registros de auditoría todavía.</td></tr>

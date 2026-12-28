@@ -38,7 +38,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const rawValue = String(button.dataset.valor || '0').trim().replace(',', '.');
             const numericValue = Number(rawValue);
             $('det_valor_text').textContent = Number.isFinite(numericValue)
-                ? new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(numericValue)
+                ? new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(numericValue)
                 : '$0';
             $('det_factura').value = button.dataset.factura || '';
             $('det_nit').value = button.dataset.nit || '';

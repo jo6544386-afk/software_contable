@@ -1,5 +1,6 @@
 {% extends "contabilidad/base_layout.html" %}
 {% load static %}
+{% load numeric_formats %}
 {% block title %}Funcionario{% endblock %}
 
 {% block extra_css %}
@@ -60,7 +61,7 @@
       <div class="field"><label for="f-prov">Razón social *</label><input id="f-prov" name="nombre_proveedor" placeholder="Ej: Servicios S.A.S" value="{{ datos_previos.nombre_proveedor }}" required></div>
       <div class="field"><label for="f-descripcion">Descripción</label><input id="f-descripcion" name="descripcion" placeholder="Descripción del gasto" value="{{ datos_previos.descripcion }}"></div>
       <div class="field"><label for="f-pago">Forma de pago</label><select id="f-pago" name="forma_pago"><option value="">Selecciona…</option><option value="tarjeta" {% if datos_previos.forma_pago == 'tarjeta' %}selected{% endif %}>Tarjeta</option><option value="efectivo" {% if datos_previos.forma_pago == 'efectivo' %}selected{% endif %}>Efectivo</option></select></div>
-      <div class="field"><label for="f-val">Subtotal antes de impuestos *</label><input id="f-val" name="valor_total" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej: 100000" value="{{ datos_previos.valor_total }}" required></div>
+      <div class="field"><label for="f-val">Subtotal antes de impuestos *</label><input id="f-val" name="valor_total" type="text" inputmode="decimal" placeholder="Ej: 100000 o 100.000,00" value="{{ datos_previos.valor_total|numero_input }}" required></div>
       <div class="field"><label for="f-concepto">Concepto o cuenta del gasto *</label><select id="f-concepto" name="concepto_id" required><option value="">Selecciona…</option>{% for c in conceptos %}<option value="{{ c.id }}" {% if datos_previos.concepto_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.cuenta_helisa }} · {{ c.nombre }}</option>{% endfor %}</select></div>
       <div class="field"><label for="f-centro">Centro de costo *</label><select id="f-centro" name="centro_costo_id" required><option value="">Selecciona…</option>{% for c in centros %}<option value="{{ c.id }}" {% if datos_previos.centro_costo_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}</select></div>
     </div>
@@ -150,7 +151,7 @@
           <td>{{ c.fecha_emision|date:"d/m/Y" }}</td>
           <td>{{ c.nombre_proveedor }}</td>
           <td>{{ c.concepto.nombre }}</td>
-          <td class="num">${{ c.valor_total|floatformat:"0g" }}</td>
+          <td class="num">${{ c.valor_total|numero_localizado }}</td>
           <td>
             <span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span>
             {% if c.estado == 'RECHAZADO' and c.motivo_rechazo %}<span class="motivo-inline">{{ c.motivo_rechazo }}</span>{% endif %}
@@ -250,7 +251,7 @@
         <div class="field"><label>N.º de factura</label><input name="numero_factura" required></div>
         <div class="field"><label>NIT del proveedor</label><input name="nit_proveedor" required></div>
         <div class="field"><label>Nombre del proveedor</label><input name="nombre_proveedor" required></div>
-        <div class="field"><label>Valor total</label><input name="valor_total" type="number" step="0.01" required></div>
+        <div class="field"><label>Valor total</label><input name="valor_total" type="text" inputmode="decimal" placeholder="Ej: 100.000,00" required></div>
         <div class="field"><label>Nuevo soporte (opcional)</label><input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png,.xml"></div>
       </div>
       <div class="actions-row">

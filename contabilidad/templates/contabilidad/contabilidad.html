@@ -1,5 +1,6 @@
 {% extends 'contabilidad/base_layout.html' %}
 {% load static %}
+{% load numeric_formats %}
 {% block title %}Bandeja Contable - UTIPEC{% endblock %}
 
 {% block menu_lateral %}
@@ -74,7 +75,7 @@
                     <td>{{ c.usuario.nombre_completo }}</td>
                     <td>{{ c.fecha_emision }}</td>
                     <td>{{ c.nombre_proveedor }} ({{ c.nit_proveedor }})</td>
-                    <td>${{ c.valor_total }}</td>
+                    <td>${{ c.valor_total|numero_localizado }}</td>
                     <td><span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span></td>
                     <td>
                         <button type="button" class="btn btn-primary btn-ver-detalle"
@@ -87,7 +88,7 @@
                             data-concepto="{{ c.concepto.cuenta_helisa }} - {{ c.concepto.nombre }}"
                             data-centro="{{ c.centro_costo.codigo }} - {{ c.centro_costo.nombre }}"
                             data-estado="{{ c.estado_label }}"
-                            data-valor="{{ c.valor_total|stringformat:'s' }}"
+                            data-valor="{{ c.valor_total|numero_input }}"
                             data-soportes="{{ c.soportes_json|escape }}">
                             👁 Revisar
                         </button>
@@ -135,7 +136,7 @@
                         <label>N.º de factura<input type="text" name="numero_factura" id="det_factura"></label>
                         <label>NIT del proveedor<input type="text" name="nit_proveedor" id="det_nit"></label>
                         <label>Razón social<input type="text" name="nombre_proveedor" id="det_proveedor"></label>
-                        <label>Valor total<input type="number" step="0.01" name="valor_total" id="det_valor"></label>
+                        <label>Valor total<input type="text" inputmode="decimal" name="valor_total" id="det_valor"></label>
                     </div>
                 </div>
 
@@ -171,14 +172,19 @@
     <div class="card users-table-card">
         <div class="users-table-title"><h3>Directorio de funcionarios</h3><span>{{ total_usuarios_campo }} registros</span></div>
         <div class="table-wrap"><table class="table users-table">
-            <thead class="users-table-heading"><tr><th>Funcionario</th><th>Identificacion</th><th>Contacto</th><th>Consumos pendientes</th><th>Ultimo consumo</th><th>Estado</th></tr></thead>
+            <thead class="users-table-heading"><tr><th>Funcionario</th><th>Identificacion</th><th>Contacto</th><th>Consumos pendientes</th><th>Ultimo consumo</th><th>Estado</th><th>Historial</th></tr></thead>
             <thead><tr><th>Nombre</th><th>Identificación</th><th>Correo</th><th>Teléfono</th><th>Estado</th></tr></thead>
-            <tbody>
+            <tbody id="usersTableBody">
                 {% for u in usuarios_campo %}
                 <tr data-user-search="{{ u.nombre_completo }} {{ u.identificacion }} {{ u.correo }}">
                     <td><div class="user-person"><span class="user-avatar">{{ u.iniciales }}</span><div><strong>{{ u.nombre_completo }}</strong><small>Funcionario de campo</small></div></div></td><td>{{ u.identificacion }}</td><td><a href="mailto:{{ u.correo }}">{{ u.correo }}</a><small>{{ u.telefono|default:"Sin teléfono" }}</small></td>
-                    <td><span class="pending-count">{{ u.pendientes }}</span></td><td>{% if u.ultimo_consumo %}{{ u.ultimo_consumo|date:"d/m/Y H:i" }}{% else %}Sin consumos{% endif %}</td><td>{% if u.activo %}<span class="user-status user-status-active">Activo</span>{% else %}<span class="user-status user-status-inactive">Inactivo</span>{% endif %}</td>
+                    <td><span class="pending-count">{{ u.pendientes }}</span></td><td>{% if u.ultimo_consumo %}{{ u.ultimo_consumo|date:"d/m/Y H:i" }}{% else %}Sin consumos{% endif %}</td><td>{% if u.activo %}<span class="user-status user-status-active">Activo</span>{% else %}<span class="user-status user-status-inactive">Inactivo</span>{% endif %}</td><td><button type="button" class="btn btn-outline btn-user-history" data-user-history-toggle aria-expanded="false">Visualizar cargas ({{ u.historial_cargas|length }})</button></td>
                 </tr>
+                <tr class="user-history-row" hidden><td colspan="7"><div class="table-wrap"><table class="table"><thead><tr><th>Fecha de carga</th><th>Factura</th><th>Proveedor</th><th>Concepto</th><th>Centro de costo</th><th>Valor</th><th>Estado</th></tr></thead><tbody>
+                    {% for carga in u.historial_cargas %}
+                    <tr><td>{{ carga.fecha_carga|date:"d/m/Y H:i" }}</td><td>{{ carga.numero_factura }}</td><td>{{ carga.nombre_proveedor }}</td><td>{{ carga.concepto.nombre }}</td><td>{{ carga.centro_costo.codigo }}</td><td>${{ carga.valor_total|numero_localizado }}</td><td><span class="badge badge--{{ carga.estado_css }}">{{ carga.estado_label }}</span></td></tr>
+                    {% empty %}<tr><td colspan="7">Este usuario todavía no tiene cargas.</td></tr>{% endfor %}
+                </tbody></table></div></td></tr>
                 {% endfor %}
             </tbody>
         </table></div>
@@ -215,7 +221,7 @@
                 {% for c in aprobados_helisa %}
                 <tr>
                     <td class="select-col"><input type="checkbox" name="ids" value="{{ c.id }}" data-value="{{ c.valor_total }}" data-fecha="{{ c.fecha_emision }}" data-factura="{{ c.numero_factura }}" data-nit="{{ c.nit_proveedor }}" data-proveedor="{{ c.nombre_proveedor }}" data-cuenta="{{ c.concepto.cuenta_helisa }}" data-concepto="{{ c.concepto.nombre }}" data-centro="{{ c.centro_costo.codigo }}" aria-label="Seleccionar consumo {{ c.id }}"></td><td>#{{ c.id }}</td><td>{{ c.fecha_emision }}</td><td>{{ c.numero_factura }}</td>
-                    <td>{{ c.nombre_proveedor }}</td><td>{{ c.concepto.cuenta_helisa }}</td><td>${{ c.valor_total }}</td>
+                    <td>{{ c.nombre_proveedor }}</td><td>{{ c.concepto.cuenta_helisa }}</td><td>${{ c.valor_total|numero_localizado }}</td>
                     <td>{% if c.exportado_helisa %}✅ Sí{% else %}Pendiente{% endif %}</td>
                 </tr>
                 {% empty %}
@@ -237,7 +243,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'contabilidad/js/contable_visor.js' %}?v=20261228-soportes-v1"></script>
+<script src="{% static 'contabilidad/js/contable_visor.js' %}?v=20261228-numeros-v1"></script>
 <script>
     const exportChecks = [...document.querySelectorAll('#exportForm input[name="ids"]')];
     const selectAllExport = document.getElementById('selectAllExport');
@@ -245,9 +251,9 @@
     const exportTotal = document.getElementById('exportTotal');
     const updateExportSummary = () => {
         const selected = exportChecks.filter(check => check.checked);
-        const total = selected.reduce((sum, check) => sum + Number(check.dataset.value || 0), 0);
+        const totalCentavos = selected.reduce((sum, check) => sum + Math.round(Number(check.dataset.value || 0) * 100), 0);
         if (exportSelected) exportSelected.textContent = selected.length;
-        if (exportTotal) exportTotal.textContent = total.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+        if (exportTotal) exportTotal.textContent = (totalCentavos / 100).toLocaleString('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
         if (selectAllExport) selectAllExport.checked = exportChecks.length > 0 && selected.length === exportChecks.length;
     };
     exportChecks.forEach(check => check.addEventListener('change', updateExportSummary));
@@ -280,7 +286,7 @@
                 `#${check.value}`, check.dataset.fecha, check.dataset.factura,
                 check.dataset.nit, check.dataset.proveedor, check.dataset.cuenta,
                 check.dataset.concepto, check.dataset.centro,
-                Number(check.dataset.value || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
+                Number(check.dataset.value || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 })
             ].forEach(value => {
                 const cell = document.createElement('td');
                 cell.textContent = value || '-';
@@ -288,8 +294,8 @@
             });
             previewBody.appendChild(row);
         });
-        const total = selected.reduce((sum, check) => sum + Number(check.dataset.value || 0), 0);
-        previewSummary.textContent = `${selected.length} consumo(s) seleccionado(s) · ${total.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })}`;
+        const totalCentavos = selected.reduce((sum, check) => sum + Math.round(Number(check.dataset.value || 0) * 100), 0);
+        previewSummary.textContent = `${selected.length} consumo(s) seleccionado(s) · ${(totalCentavos / 100).toLocaleString('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         previewModal.classList.add('abierto');
     });
     document.getElementById('confirmExcelExport')?.addEventListener('click', () => {
@@ -300,7 +306,23 @@
     document.getElementById('userSearch')?.addEventListener('input', event => {
         const query = event.target.value.trim().toLowerCase();
         document.querySelectorAll('#usersTableBody tr[data-user-search]').forEach(row => {
-            row.hidden = query && !row.dataset.userSearch.toLowerCase().includes(query);
+            const matches = !query || row.dataset.userSearch.toLowerCase().includes(query);
+            row.hidden = !matches;
+            if (!matches) {
+                const historyRow = row.nextElementSibling;
+                if (historyRow?.classList.contains('user-history-row')) {
+                    historyRow.hidden = true;
+                    row.querySelector('[data-user-history-toggle]')?.setAttribute('aria-expanded', 'false');
+                }
+            }
+        });
+    });
+    document.querySelectorAll('[data-user-history-toggle]').forEach(button => {
+        button.addEventListener('click', () => {
+            const historyRow = button.closest('tr')?.nextElementSibling;
+            if (!historyRow?.classList.contains('user-history-row')) return;
+            historyRow.hidden = !historyRow.hidden;
+            button.setAttribute('aria-expanded', String(!historyRow.hidden));
         });
     });
 </script>

@@ -4,6 +4,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import json
 import holidays
 from .models import PeriodoContable, ConceptoGasto
+from .numeros import parse_decimal
 
 FESTIVOS_CO = holidays.Colombia()
 
@@ -39,7 +40,10 @@ def calcular_impuestos_legalizacion(subtotal, filas_json):
         raise ValueError('El detalle de impuestos no tiene un formato válido.') from exc
     if not isinstance(filas, list) or len(filas) > 30:
         raise ValueError('El detalle debe contener máximo 30 impuestos.')
-    subtotal = Decimal(str(subtotal)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    try:
+        subtotal = parse_decimal(subtotal).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    except Exception as exc:
+        raise ValueError('El subtotal no es un valor numérico válido.') from exc
     resultado = []
     tarifas_validadas = []
     for fila in filas:
@@ -49,7 +53,12 @@ def calcular_impuestos_legalizacion(subtotal, filas_json):
         if tipo not in TARIFAS_IMPUESTOS:
             raise ValueError('Tipo de impuesto no permitido.')
         try:
-            tarifa = Decimal(str(fila.get('tarifa', '')))
+            tarifa_raw = str(fila.get('tarifa', '')).strip()
+            # Una tarifa no lleva separador de miles; tanto 0,966 como 0.966
+            # deben interpretarse como porcentaje decimal, no como 966.
+            if ',' in tarifa_raw and '.' not in tarifa_raw:
+                tarifa_raw = tarifa_raw.replace(',', '.')
+            tarifa = Decimal(tarifa_raw)
         except Exception as exc:
             raise ValueError('Tarifa inválida.') from exc
         if (not tarifa.is_finite() or tarifa < 0 or tarifa > 100

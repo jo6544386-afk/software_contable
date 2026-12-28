@@ -1,5 +1,6 @@
 {% extends "contabilidad/base_layout.html" %}
 {% load static %}
+{% load numeric_formats %}
 {% block title %}Mis consumos{% endblock %}
 
 {% block content %}
@@ -28,7 +29,7 @@
           <td><strong>CONS-{{ c.id|stringformat:"05d" }}</strong></td>
           <td>{{ c.fecha_emision|date:"d/m/y" }}</td>
           <td>{{ c.nombre_proveedor }}</td>
-          <td class="num">${{ c.valor_total|floatformat:"0g" }}</td>
+          <td class="num">${{ c.valor_total|numero_localizado }}</td>
           <td><span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span></td>
         </tr>
       {% empty %}

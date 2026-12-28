@@ -10,7 +10,8 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('numero_factura').value = this.dataset.factura;
             document.getElementById('nit_proveedor').value = this.dataset.nit;
             document.getElementById('nombre_proveedor').value = this.dataset.proveedor;
-            document.getElementById('valor_total').value = this.dataset.valor.replace(',', '.');
+            // dataset proviene de Decimal en formato canónico (punto decimal).
+            document.getElementById('valor_total').value = this.dataset.valor;
 
             document.getElementById('btnNormal').style.display = 'none';
             document.getElementById('btnOtro').style.display = 'none';
@@ -177,22 +178,25 @@ document.addEventListener('DOMContentLoaded', function () {
       rows.append(row);
       const type = $('.tax-type', row), rate = $('.tax-rate', row), custom = $('.tax-custom', row);
       if (initial && initial.tipo) type.value = initial.tipo;
+      const syncRateControl = () => {
+        custom.hidden = type.value !== 'RETEICA' || rate.value !== 'custom';
+        if (custom.hidden) custom.value = '';
+        update();
+      };
       const configure = () => {
         const kind = type.value, choices = rates[kind];
         rate.replaceChildren(...choices.map(value => { const option = document.createElement('option'); option.value = value; option.textContent = value + '%'; return option; }));
         if (kind === 'RETEICA') { const option = document.createElement('option'); option.value = 'custom'; option.textContent = 'Personalizada'; rate.append(option); rate.value = 'custom'; }
-        custom.hidden = kind !== 'RETEICA' || rate.value !== 'custom';
-        if (custom.hidden) custom.value = '';
-        update();
+        syncRateControl();
       };
-      type.addEventListener('change', configure); rate.addEventListener('change', configure); custom.addEventListener('input', update);
+      type.addEventListener('change', configure); rate.addEventListener('change', syncRateControl); custom.addEventListener('input', update);
       $('.tax-remove', row).addEventListener('click', () => { row.remove(); update(); });
       configure();
       if (initial && initial.tarifa !== undefined) {
         const desired = String(initial.tarifa);
         if ([...rate.options].some(option => option.value === desired)) rate.value = desired;
         else if (type.value === 'RETEICA') { rate.value = 'custom'; custom.value = desired; }
-        configure();
+        syncRateControl();
       }
     };
     const update = () => {

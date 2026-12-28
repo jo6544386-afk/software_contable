@@ -43,6 +43,7 @@ from .reglas_negocio import (
     calcular_impuestos_legalizacion,
     asegurar_conceptos_gasto_estandar,
 )
+from .numeros import parse_decimal
 
 EXTENSIONES_VALIDAS = {'.pdf', '.jpg', '.jpeg', '.png', '.xml'}
 MAX_TAMANO = 10 * 1024 * 1024  # 10 MB (HU-001)
@@ -241,7 +242,7 @@ def panel_campo(request):
         archivo = request.FILES.get('archivo')
 
         try:
-            valor_decimal = Decimal(valor_total)
+            valor_decimal = parse_decimal(valor_total)
             valor_valido = valor_decimal > 0
         except (InvalidOperation, TypeError):
             valor_decimal = None
@@ -560,7 +561,7 @@ def panel_contabilidad(request):
 
         if valor_raw:
             try:
-                consumo.valor_total = Decimal(valor_raw.replace(',', '.'))
+                consumo.valor_total = parse_decimal(valor_raw)
             except InvalidOperation:
                 messages.error(request, "El valor total no es un número decimal válido.")
                 return redirect('panel_contabilidad')
@@ -653,9 +654,18 @@ def panel_contabilidad(request):
 
     soportes_purgables = Soporte.objects.filter(consumo__exportado_helisa=True, estado_archivo='ACTIVO')
     mb_purgables = round(sum(s.tamano_bytes for s in soportes_purgables) / (1024 * 1024), 2)
-    usuarios_campo = Usuario.objects.filter(rol='campo').annotate(
+    usuarios_campo = list(Usuario.objects.filter(rol='campo').annotate(
         pendientes=Count('consumos', filter=Q(consumos__estado__in=ESTADOS_PENDIENTES)),
-        ultimo_consumo=Max('consumos__fecha_carga'))
+        ultimo_consumo=Max('consumos__fecha_carga')))
+    cargas_por_usuario = {u.id: [] for u in usuarios_campo}
+    if cargas_por_usuario:
+        historial_cargas = (Consumo.objects.filter(usuario_id__in=cargas_por_usuario)
+                            .select_related('concepto', 'centro_costo')
+                            .order_by('-fecha_emision', '-id'))
+        for carga in historial_cargas:
+            cargas_por_usuario[carga.usuario_id].append(carga)
+    for usuario_campo in usuarios_campo:
+        usuario_campo.historial_cargas = cargas_por_usuario[usuario_campo.id]
 
     return render(request, 'contabilidad/contabilidad.html', {
         'usuario': usuario,
@@ -666,9 +676,9 @@ def panel_contabilidad(request):
                              .select_related('usuario', 'concepto', 'centro_costo')
                              .order_by('-fecha_emision', '-id')),
         'usuarios_campo': usuarios_campo,
-        'total_usuarios_campo': usuarios_campo.count(),
-        'usuarios_activos': usuarios_campo.filter(activo=True).count(),
-        'usuarios_inactivos': usuarios_campo.filter(activo=False).count(),
+        'total_usuarios_campo': len(usuarios_campo),
+        'usuarios_activos': sum(1 for u in usuarios_campo if u.activo),
+        'usuarios_inactivos': sum(1 for u in usuarios_campo if not u.activo),
         'conceptos': ConceptoGasto.objects.filter(activo=True),
         'resumen_estados': resumen_estados,
         'usuario_filtro': usuario_filtro,
@@ -724,7 +734,7 @@ def exportar_helisa(request):
 
     fila = 2  # Ajusta si tu plantilla tiene título/logo antes de los datos
     for c in lista_aprobados:
-        valor = float(c.valor_total or 0)
+        valor = c.valor_total or Decimal('0.00')
         ws.cell(row=fila, column=1, value='LEG')
         ws.cell(row=fila, column=2, value=c.fecha_emision.strftime('%Y-%m-%d') if c.fecha_emision else '')
         ws.cell(row=fila, column=3, value=(c.numero_factura or '').strip())
