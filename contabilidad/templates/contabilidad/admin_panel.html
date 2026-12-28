@@ -30,11 +30,11 @@
             <button type="button" class="btn btn-primary" onclick="mostrarSeccion('sec-crear-usuario', null)"><svg class="icon"><use href="#i-user"></use></svg>Nuevo usuario</button>
         </div>
         <div class="admin-recent-table-wrap"><table class="admin-dashboard-table">
-            <thead><tr><th>Nombre</th><th>Documento</th><th>Correo</th><th>Teléfono</th><th>Estado</th><th>Acción</th></tr></thead>
+            <thead><tr><th>Nombre</th><th>Documento</th><th>Correo</th><th>Teléfono</th><th>Cargo</th><th>Área</th><th>Punto de atención</th><th>Estado</th><th>Acción</th></tr></thead>
             <tbody>
                 {% for u in usuarios_campo %}
                 <tr>
-                    <td>{{ u.nombre_completo }}</td><td>{{ u.identificacion }}</td><td>{{ u.correo }}</td><td>{{ u.telefono|default:"-" }}</td>
+                    <td>{{ u.nombre_completo }}</td><td>{{ u.identificacion }}</td><td>{{ u.correo }}</td><td>{{ u.telefono|default:"-" }}</td><td>{{ u.cargo|default:"-" }}</td><td>{{ u.area|default:"-" }}</td><td>{{ u.punto_atencion|default:"-" }}</td>
                     <td>{% if u.activo %}Activo{% else %}Inactivo{% endif %}</td>
                     <td>
                         <form method="POST">
@@ -72,21 +72,21 @@
             <input type="hidden" name="tipo_form" value="crear_usuario">
             <div class="admin-form-intro"><span><svg class="icon"><use href="#i-check"></use></svg> Acceso controlado</span><span><svg class="icon"><use href="#i-users"></use></svg> Perfil personalizado</span><span><svg class="icon"><use href="#i-lock"></use></svg> Datos protegidos</span></div>
             <div class="admin-form-grid">
-                <div><label>Nombres *</label><br><input type="text" name="nombres" required style="width:100%; padding:8px;"></div>
-                <div><label>Apellidos *</label><br><input type="text" name="apellidos" required style="width:100%; padding:8px;"></div>
-                <div><label>Correo electrónico *</label><br><input type="email" name="correo" required style="width:100%; padding:8px;"></div>
-                <div><label>Documento (Cédula) *</label><br><input type="text" name="identificacion" required style="width:100%; padding:8px;"></div>
-                <div><label>Teléfono</label><br><input type="text" name="telefono" style="width:100%; padding:8px;"></div>
-                <div>
-                    <label>Rol *</label><br>
-                    <select name="rol" style="width:100%; padding:8px;">
-                        <option value="campo">Funcionario</option>
-                        <option value="asistente">Asistente Contable</option>
-                        <option value="administrador">Administrador</option>
-                    </select>
-                </div>
-                <div style="grid-column:span 2;"><label>Contraseña Temporal (si se deja vacía usa la cédula)</label><br><input type="text" name="password_temporal" value="Utipec2026" style="width:100%; padding:8px;"></div>
-            </div>
+                <div class="admin-form-section"><h3>Datos personales</h3><small>Completa los campos obligatorios marcados con *.</small></div>
+                <div><label for="nuevo-nombres">Nombres *</label><input id="nuevo-nombres" type="text" name="nombres" autocomplete="given-name" required></div>
+                <div><label for="nuevo-apellidos">Apellidos *</label><input id="nuevo-apellidos" type="text" name="apellidos" autocomplete="family-name" required></div>
+                <div><label for="nuevo-correo">Correo electrónico *</label><input id="nuevo-correo" type="email" name="correo" autocomplete="email" required></div>
+                <div><label for="nuevo-identificacion">Documento (cédula) *</label><input id="nuevo-identificacion" type="text" name="identificacion" autocomplete="off" required></div>
+                <div><label for="nuevo-telefono">Teléfono</label><input id="nuevo-telefono" type="text" name="telefono" autocomplete="tel"></div>
+
+                <div class="admin-form-section"><h3>Rol y ubicación</h3><small>Define el perfil y los datos laborales del usuario.</small></div>
+                <div><label for="nuevo-rol">Rol *</label><select id="nuevo-rol" name="rol" required><option value="campo">Funcionario</option><option value="asistente">Asistente Contable</option><option value="administrador">Administrador</option></select></div>
+                <div><label for="nuevo-cargo">Cargo</label><input id="nuevo-cargo" type="text" name="cargo" maxlength="120"></div>
+                <div><label for="nuevo-area">Área</label><input id="nuevo-area" type="text" name="area" maxlength="120"></div>
+                <div><label for="nuevo-punto-atencion">Punto de atención</label><input id="nuevo-punto-atencion" type="text" name="punto_atencion" maxlength="120"></div>
+
+                <div class="admin-form-section"><h3>Acceso</h3><small>Usa una contraseña temporal o déjala vacía para utilizar la cédula.</small></div>
+                <div class="admin-password-field"><label for="nuevo-password">Contraseña temporal</label><input id="nuevo-password" type="text" name="password_temporal" value="Utipec2026" autocomplete="new-password"></div>            </div>
             <div class="admin-form-actions">
                 <button type="button" class="btn btn-secondary" onclick="mostrarSeccion('sec-dashboard', null)">Cancelar</button>
                 <button type="submit" class="btn btn-primary">Guardar usuario</button>
@@ -138,7 +138,19 @@
                 {% for e in excepciones %}
                 <tr>
                     <td>#{{ e.consumo.id }} (${{ e.consumo.valor_total|numero_localizado }})</td>
-                    <td>{{ e.usuario_solicitante.nombre_completo }}</td>
+                    <td>
+                        <strong>{{ e.usuario_solicitante.nombre_completo }}</strong><br>
+                        <small>Identificación: {{ e.usuario_solicitante.identificacion|default:"-" }}</small><br>
+                        <small>Correo: {{ e.usuario_solicitante.correo|default:"-" }}</small><br>
+                        <small>Teléfono: {{ e.usuario_solicitante.telefono|default:"-" }}</small><br>
+                        <small>Dirección: {{ e.usuario_solicitante.direccion|default:"-" }}</small><br>
+                        <small>Lugar de trabajo: {{ e.usuario_solicitante.lugar_trabajo|default:"-" }}</small><br>
+                        <small>Cargo: {{ e.usuario_solicitante.cargo|default:"-" }}</small><br>
+                        <small>Área: {{ e.usuario_solicitante.area|default:"-" }}</small><br>
+                        <small>Punto de atención: {{ e.usuario_solicitante.punto_atencion|default:"-" }}</small><br>
+                        <small>Rol: {{ e.usuario_solicitante.rol_label }}</small><br>
+                        <small>Estado: {% if e.usuario_solicitante.activo %}Activo{% else %}Inactivo{% endif %}</small>
+                    </td>
                     <td>{{ e.justificacion }}</td>
                     <td><span class="exception-status exception-{{ e.estado|lower }}">{{ e.estado }}</span></td>
                     <td>

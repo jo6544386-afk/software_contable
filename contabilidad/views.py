@@ -75,7 +75,7 @@ def _password_valida(password, almacenada):
     return secrets.compare_digest(password, almacenada)
 
 
-def rol_requerido(rol):
+def rol_requerido(rol, roles_adicionales=()):
     """NUEVO: cada panel solo lo abre su rol (antes cualquier sesión podía entrar a /administracion/)."""
     def deco(fn):
         @wraps(fn)
@@ -83,7 +83,9 @@ def rol_requerido(rol):
             usuario = get_usuario_sesion(request)
             if not usuario:
                 return _respuesta_sin_cache(redirect('login'))
-            roles_permitidos = {rol, 'admin'} if rol == 'asistente' else {rol}
+            roles_permitidos = {rol, *roles_adicionales}
+            if rol == 'asistente':
+                roles_permitidos.add('admin')
             if usuario.rol_menu not in roles_permitidos:
                 messages.error(request, "No tiene permisos para acceder a esa sección.")
                 return _respuesta_sin_cache(redirect(RUTA_POR_ROL[usuario.rol_menu]))
@@ -193,6 +195,9 @@ def panel_campo(request):
             usuario.telefono = request.POST.get('telefono', usuario.telefono)
             usuario.direccion = request.POST.get('direccion', usuario.direccion)
             usuario.lugar_trabajo = request.POST.get('lugar_trabajo', usuario.lugar_trabajo)
+            usuario.cargo = (request.POST.get('cargo', usuario.cargo) or '').strip()
+            usuario.area = (request.POST.get('area', usuario.area) or '').strip()
+            usuario.punto_atencion = (request.POST.get('punto_atencion', usuario.punto_atencion) or '').strip()
             pass_antigua = request.POST.get('password_antigua', '')
             pass_nueva = request.POST.get('password_nueva', '')
             if pass_nueva:
@@ -264,8 +269,11 @@ def panel_campo(request):
             if not valor_valido:
                 messages.error(request, "El valor total debe ser un número mayor que cero.")
                 return redirect('panel_campo')
-            if not ConceptoGasto.objects.filter(id=concepto_id, activo=True).exists() or not CentroCosto.objects.filter(id=centro_costo_id, activo=True).exists():
-                messages.error(request, "Selecciona un concepto y un centro de costo válidos.")
+            if concepto_id and not ConceptoGasto.objects.filter(id=concepto_id, activo=True).exists():
+                messages.error(request, 'Cuenta de gasto invalida.')
+                return redirect('panel_campo')
+            if centro_costo_id and not CentroCosto.objects.filter(id=centro_costo_id, activo=True).exists():
+                messages.error(request, 'Centro de costo invalido.')
                 return redirect('panel_campo')
             if archivo:
                 ext = os.path.splitext(archivo.name)[1].lower()
@@ -276,8 +284,10 @@ def panel_campo(request):
             consumo.numero_factura = numero_factura
             consumo.nit_proveedor = nit_proveedor
             consumo.nombre_proveedor = nombre_proveedor
-            consumo.concepto_id = concepto_id
-            consumo.centro_costo_id = centro_costo_id
+            if concepto_id:
+                consumo.concepto_id = concepto_id
+            if centro_costo_id:
+                consumo.centro_costo_id = centro_costo_id
             consumo.valor_total = valor_decimal
             consumo.estado = 'PENDIENTE'
             consumo.reenviado_subsanado = True
@@ -299,16 +309,13 @@ def panel_campo(request):
             return redirect('panel_campo')
 
         # Validación de campos obligatorios en registro nuevo
-        if not all([numero_factura, nit_proveedor, nombre_proveedor, concepto_id, centro_costo_id, valor_total]):
+        if not all([numero_factura, nit_proveedor, nombre_proveedor, valor_total]):
             messages.error(request, "Completa todos los campos obligatorios del consumo.")
             datos_previos = request.POST
         elif not valor_valido:
             messages.error(request, "El valor total debe ser un número mayor que cero.")
             datos_previos = request.POST
         elif resumen_impuestos is None:
-            datos_previos = request.POST
-        elif not ConceptoGasto.objects.filter(id=concepto_id, activo=True).exists() or not CentroCosto.objects.filter(id=centro_costo_id, activo=True).exists():
-            messages.error(request, "Selecciona un concepto y un centro de costo válidos.")
             datos_previos = request.POST
         elif modo_envio != 'guardar' and not confirmo:
             messages.error(request, "Confirma que la información enviada es veraz.")
@@ -341,8 +348,8 @@ def panel_campo(request):
                     periodo = obtener_o_crear_periodo(fecha_emision)
                     with transaction.atomic():
                         consumo = Consumo.objects.create(
-                            usuario=usuario, periodo=periodo, concepto_id=concepto_id,
-                            centro_costo_id=centro_costo_id, fecha_emision=fecha_emision,
+                            usuario=usuario, periodo=periodo, concepto_id=concepto_id or None,
+                            centro_costo_id=centro_costo_id or None, fecha_emision=fecha_emision,
                             numero_factura=numero_factura, nit_proveedor=nit_proveedor,
                             nombre_proveedor=nombre_proveedor, valor_total=resumen_impuestos['total_factura'],
                             estado=estado_inicial, es_extemporaneo=marca_extemp
@@ -444,18 +451,22 @@ def historial(request):
     })
 
 
-@rol_requerido('campo')
+@rol_requerido('campo', roles_adicionales=('asistente', 'admin'))
 def perfil(request):
-    """Consulta y actualización del perfil del funcionario autenticado."""
+    """Consulta y actualización del perfil personal de cualquier rol interno."""
     usuario = request.usuario
     if request.method == 'POST':
         nombre = request.POST.get('nombre_completo', '').strip()
+        identificacion = request.POST.get('identificacion', '').strip()
         correo = normalizar_correo_utipec(request.POST.get('correo'))
         nueva = request.POST.get('password_nueva', '')
         antigua = request.POST.get('password_antigua', '')
 
-        if not nombre or not correo:
-            messages.error(request, 'Ingresa un nombre y un correo válido.')
+        if not nombre or not identificacion or not correo:
+            messages.error(request, 'Ingresa un nombre, identificación y correo válidos.')
+            return redirect('perfil')
+        if Usuario.objects.filter(identificacion=identificacion).exclude(id=usuario.id).exists():
+            messages.error(request, 'Esa identificación ya está asociada a otro usuario.')
             return redirect('perfil')
         if Usuario.objects.filter(correo=correo).exclude(id=usuario.id).exists():
             messages.error(request, 'Ese correo ya está asociado a otro usuario.')
@@ -465,10 +476,14 @@ def perfil(request):
             return redirect('perfil')
 
         usuario.nombre_completo = nombre
+        usuario.identificacion = identificacion
         usuario.correo = correo
         usuario.telefono = request.POST.get('telefono', '').strip()
         usuario.direccion = request.POST.get('direccion', '').strip()
         usuario.lugar_trabajo = request.POST.get('lugar_trabajo', '').strip()
+        usuario.cargo = request.POST.get('cargo', '').strip()
+        usuario.area = request.POST.get('area', '').strip()
+        usuario.punto_atencion = request.POST.get('punto_atencion', '').strip()
         if nueva:
             usuario.password_hash = make_password(nueva)
         usuario.save()
@@ -551,6 +566,22 @@ def panel_contabilidad(request):
         nit_proveedor = (request.POST.get('nit_proveedor') or '').strip()
         nombre_proveedor = (request.POST.get('nombre_proveedor') or '').strip()
         valor_raw = (request.POST.get('valor_total') or '').strip()
+        concepto_id = (request.POST.get('concepto_id') or '').strip()
+        centro_costo_id = (request.POST.get('centro_costo_id') or '').strip()
+
+        if concepto_id and not ConceptoGasto.objects.filter(id=concepto_id, activo=True).exists():
+            messages.error(request, "Selecciona una cuenta de gasto válida.")
+            return redirect('panel_contabilidad')
+        if centro_costo_id and not CentroCosto.objects.filter(id=centro_costo_id, activo=True).exists():
+            messages.error(request, "Selecciona un centro de costo válido.")
+            return redirect('panel_contabilidad')
+
+        if accion in {'APROBAR', 'EDITAR'} and not (concepto_id or consumo.concepto_id):
+            messages.error(request, "Asigna una cuenta de gasto antes de aprobar o guardar el consumo.")
+            return redirect('panel_contabilidad')
+        if accion in {'APROBAR', 'EDITAR'} and not (centro_costo_id or consumo.centro_costo_id):
+            messages.error(request, "Asigna un centro de costo antes de aprobar o guardar el consumo.")
+            return redirect('panel_contabilidad')
 
         if numero_factura:
             consumo.numero_factura = numero_factura
@@ -558,6 +589,10 @@ def panel_contabilidad(request):
             consumo.nit_proveedor = nit_proveedor
         if nombre_proveedor:
             consumo.nombre_proveedor = nombre_proveedor
+        if concepto_id:
+            consumo.concepto_id = concepto_id
+        if centro_costo_id:
+            consumo.centro_costo_id = centro_costo_id
 
         if valor_raw:
             try:
@@ -672,7 +707,9 @@ def panel_contabilidad(request):
         'seccion_inicial': seccion_inicial,
         'consumos': page_obj,
         'qs': params.urlencode(),
-        'aprobados_helisa': (Consumo.objects.filter(estado__in=ESTADOS_APROBADOS)
+        'aprobados_helisa': (Consumo.objects.filter(
+                             estado__in=ESTADOS_APROBADOS,
+                             concepto__isnull=False, centro_costo__isnull=False)
                              .select_related('usuario', 'concepto', 'centro_costo')
                              .order_by('-fecha_emision', '-id')),
         'usuarios_campo': usuarios_campo,
@@ -680,6 +717,7 @@ def panel_contabilidad(request):
         'usuarios_activos': sum(1 for u in usuarios_campo if u.activo),
         'usuarios_inactivos': sum(1 for u in usuarios_campo if not u.activo),
         'conceptos': ConceptoGasto.objects.filter(activo=True),
+        'centros': CentroCosto.objects.filter(activo=True),
         'resumen_estados': resumen_estados,
         'usuario_filtro': usuario_filtro,
         'estado_filtro': estado_filtro,
@@ -696,7 +734,9 @@ def panel_contabilidad(request):
 def exportar_helisa(request):
     usuario = request.usuario
     aprobados = (
-        Consumo.objects.filter(estado__in=ESTADOS_APROBADOS)
+        Consumo.objects.filter(
+            estado__in=ESTADOS_APROBADOS,
+            concepto__isnull=False, centro_costo__isnull=False)
         .select_related('concepto', 'centro_costo')
         .order_by('-fecha_emision', '-id')
     )
@@ -854,6 +894,9 @@ def panel_admin(request):
                 correo=normalizar_correo_utipec(request.POST.get('correo')),
                 password_hash=clave_temp,
                 rol=request.POST.get('rol'),
+                cargo=request.POST.get('cargo', '').strip(),
+                area=request.POST.get('area', '').strip(),
+                punto_atencion=request.POST.get('punto_atencion', '').strip(),
                 activo=True
             )
             LogAuditoria.objects.create(

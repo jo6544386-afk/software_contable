@@ -81,12 +81,24 @@
                         <button type="button" class="btn btn-primary btn-ver-detalle"
                             data-id="{{ c.id }}"
                             data-usuario="{{ c.usuario.nombre_completo }}"
+                            data-identificacion="{{ c.usuario.identificacion }}"
+                            data-correo="{{ c.usuario.correo }}"
+                            data-telefono="{{ c.usuario.telefono|default:'' }}"
+                            data-direccion="{{ c.usuario.direccion|default:'' }}"
+                            data-lugar-trabajo="{{ c.usuario.lugar_trabajo|default:'' }}"
+                            data-cargo="{{ c.usuario.cargo|default:'' }}"
+                            data-area="{{ c.usuario.area|default:'' }}"
+                            data-punto-atencion="{{ c.usuario.punto_atencion|default:'' }}"
+                            data-rol="{{ c.usuario.rol_label }}"
+                            data-estado-usuario="{% if c.usuario.activo %}Activo{% else %}Inactivo{% endif %}"
                             data-fecha="{{ c.fecha_emision }}"
                             data-factura="{{ c.numero_factura }}"
                             data-nit="{{ c.nit_proveedor }}"
                             data-proveedor="{{ c.nombre_proveedor }}"
-                            data-concepto="{{ c.concepto.cuenta_helisa }} - {{ c.concepto.nombre }}"
-                            data-centro="{{ c.centro_costo.codigo }} - {{ c.centro_costo.nombre }}"
+                            data-concepto="{% if c.concepto %}{{ c.concepto.cuenta_helisa }} - {{ c.concepto.nombre }}{% else %}Por asignar{% endif %}"
+                            data-concepto-id="{{ c.concepto_id }}"
+                            data-centro="{% if c.centro_costo %}{{ c.centro_costo.codigo }} - {{ c.centro_costo.nombre }}{% else %}Por asignar{% endif %}"
+                            data-centro-costo-id="{{ c.centro_costo_id }}"
                             data-estado="{{ c.estado_label }}"
                             data-valor="{{ c.valor_total|numero_input }}"
                             data-soportes="{{ c.soportes_json|escape }}">
@@ -123,6 +135,16 @@
                     <h4><span class="review-icon">✓</span>Información registrada</h4>
                     <div class="review-facts">
                         <p><strong>Funcionario</strong><span id="det_usuario"></span></p>
+                        <p><strong>Identificación</strong><span id="det_identificacion"></span></p>
+                        <p><strong>Correo</strong><span id="det_correo"></span></p>
+                        <p><strong>Teléfono</strong><span id="det_telefono"></span></p>
+                        <p><strong>Dirección</strong><span id="det_direccion"></span></p>
+                        <p><strong>Lugar de trabajo</strong><span id="det_lugar_trabajo"></span></p>
+                        <p><strong>Cargo</strong><span id="det_cargo"></span></p>
+                        <p><strong>Área</strong><span id="det_area"></span></p>
+                        <p><strong>Punto de atención</strong><span id="det_punto_atencion"></span></p>
+                        <p><strong>Rol</strong><span id="det_rol"></span></p>
+                        <p><strong>Estado de usuario</strong><span id="det_estado_usuario"></span></p>
                         <p><strong>Fecha de emisión</strong><span id="det_fecha"></span></p>
                         <p><strong>Proveedor</strong><span id="det_proveedor_text"></span></p>
                         <p><strong>NIT</strong><span id="det_nit_text"></span></p>
@@ -137,6 +159,19 @@
                         <label>NIT del proveedor<input type="text" name="nit_proveedor" id="det_nit"></label>
                         <label>Razón social<input type="text" name="nombre_proveedor" id="det_proveedor"></label>
                         <label>Valor total<input type="text" inputmode="decimal" name="valor_total" id="det_valor"></label>
+                        <span class="review-edit-heading">ClasificaciÃ³n contable</span>
+                        <label>Concepto o cuenta del gasto
+                            <select name="concepto_id" id="det_concepto_id">
+                                <option value="">Selecciona una cuenta de gasto</option>
+                                {% for concepto in conceptos %}<option value="{{ concepto.id }}">{{ concepto.cuenta_helisa }} · {{ concepto.nombre }}</option>{% endfor %}
+                            </select>
+                        </label>
+                        <label>Centro de costo
+                            <select name="centro_costo_id" id="det_centro_costo_id">
+                                <option value="">Selecciona un centro de costo</option>
+                                {% for centro in centros %}<option value="{{ centro.id }}">{{ centro.codigo }} · {{ centro.nombre }}</option>{% endfor %}
+                            </select>
+                        </label>
                     </div>
                 </div>
 
@@ -172,17 +207,17 @@
     <div class="card users-table-card">
         <div class="users-table-title"><h3>Directorio de funcionarios</h3><span>{{ total_usuarios_campo }} registros</span></div>
         <div class="table-wrap"><table class="table users-table">
-            <thead class="users-table-heading"><tr><th>Funcionario</th><th>Identificacion</th><th>Contacto</th><th>Consumos pendientes</th><th>Ultimo consumo</th><th>Estado</th><th>Historial</th></tr></thead>
+            <thead class="users-table-heading"><tr><th>Funcionario</th><th>Identificacion</th><th>Contacto</th><th>Cargo</th><th>Área</th><th>Punto de atención</th><th>Consumos pendientes</th><th>Ultimo consumo</th><th>Estado</th><th>Historial</th></tr></thead>
             <thead><tr><th>Nombre</th><th>Identificación</th><th>Correo</th><th>Teléfono</th><th>Estado</th></tr></thead>
             <tbody id="usersTableBody">
                 {% for u in usuarios_campo %}
                 <tr data-user-search="{{ u.nombre_completo }} {{ u.identificacion }} {{ u.correo }}">
-                    <td><div class="user-person"><span class="user-avatar">{{ u.iniciales }}</span><div><strong>{{ u.nombre_completo }}</strong><small>Funcionario de campo</small></div></div></td><td>{{ u.identificacion }}</td><td><a href="mailto:{{ u.correo }}">{{ u.correo }}</a><small>{{ u.telefono|default:"Sin teléfono" }}</small></td>
+                    <td><div class="user-person"><span class="user-avatar">{{ u.iniciales }}</span><div><strong>{{ u.nombre_completo }}</strong><small>Funcionario de campo</small></div></div></td><td>{{ u.identificacion }}</td><td><a href="mailto:{{ u.correo }}">{{ u.correo }}</a><small>{{ u.telefono|default:"Sin teléfono" }}</small></td><td>{{ u.cargo|default:"-" }}</td><td>{{ u.area|default:"-" }}</td><td>{{ u.punto_atencion|default:"-" }}</td>
                     <td><span class="pending-count">{{ u.pendientes }}</span></td><td>{% if u.ultimo_consumo %}{{ u.ultimo_consumo|date:"d/m/Y H:i" }}{% else %}Sin consumos{% endif %}</td><td>{% if u.activo %}<span class="user-status user-status-active">Activo</span>{% else %}<span class="user-status user-status-inactive">Inactivo</span>{% endif %}</td><td><button type="button" class="btn btn-outline btn-user-history" data-user-history-toggle aria-expanded="false">Visualizar cargas ({{ u.historial_cargas|length }})</button></td>
                 </tr>
-                <tr class="user-history-row" hidden><td colspan="7"><div class="table-wrap"><table class="table"><thead><tr><th>Fecha de carga</th><th>Factura</th><th>Proveedor</th><th>Concepto</th><th>Centro de costo</th><th>Valor</th><th>Estado</th></tr></thead><tbody>
+                <tr class="user-history-row" hidden><td colspan="10"><div class="table-wrap"><table class="table"><thead><tr><th>Fecha de carga</th><th>Factura</th><th>Proveedor</th><th>Concepto</th><th>Centro de costo</th><th>Valor</th><th>Estado</th></tr></thead><tbody>
                     {% for carga in u.historial_cargas %}
-                    <tr><td>{{ carga.fecha_carga|date:"d/m/Y H:i" }}</td><td>{{ carga.numero_factura }}</td><td>{{ carga.nombre_proveedor }}</td><td>{{ carga.concepto.nombre }}</td><td>{{ carga.centro_costo.codigo }}</td><td>${{ carga.valor_total|numero_localizado }}</td><td><span class="badge badge--{{ carga.estado_css }}">{{ carga.estado_label }}</span></td></tr>
+                    <tr><td>{{ carga.fecha_carga|date:"d/m/Y H:i" }}</td><td>{{ carga.numero_factura }}</td><td>{{ carga.nombre_proveedor }}</td><td>{{ carga.concepto.nombre|default:"Por asignar" }}</td><td>{{ carga.centro_costo.codigo|default:"Por asignar" }}</td><td>${{ carga.valor_total|numero_localizado }}</td><td><span class="badge badge--{{ carga.estado_css }}">{{ carga.estado_label }}</span></td></tr>
                     {% empty %}<tr><td colspan="7">Este usuario todavía no tiene cargas.</td></tr>{% endfor %}
                 </tbody></table></div></td></tr>
                 {% endfor %}
@@ -243,7 +278,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'contabilidad/js/contable_visor.js' %}?v=20261228-numeros-v1"></script>
+<script src="{% static 'contabilidad/js/contable_visor.js' %}?v=20261228-review-concepto-centro-v3"></script>
 <script>
     const exportChecks = [...document.querySelectorAll('#exportForm input[name="ids"]')];
     const selectAllExport = document.getElementById('selectAllExport');

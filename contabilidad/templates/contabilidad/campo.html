@@ -34,58 +34,8 @@
     <input type="hidden" name="accion_guardar" value="nuevo">
     <input type="hidden" name="modo_envio" id="modo-envio" value="legalizar">
 
-    <p class="sub-sky form-subtitle">Datos del anticipo</p>
-    <div class="form-grid">
-      <div class="field"><label for="f-compania">Compañía</label><input id="f-compania" name="compania" placeholder="Nombre de la compañía" value="{{ datos_previos.compania }}"></div>
-      <div class="field"><label for="f-responsable">Responsable</label><input id="f-responsable" name="responsable" value="{{ datos_previos.responsable|default:usuario.nombre_completo }}"></div>
-      <div class="field"><label for="f-cargo">Cargo</label><input id="f-cargo" name="cargo" placeholder="Cargo del responsable" value="{{ datos_previos.cargo }}"></div>
-      <div class="field"><label for="f-cc">C.C. No.</label><input id="f-cc" name="identificacion_responsable" placeholder="Número de identificación" value="{{ datos_previos.identificacion_responsable|default:usuario.identificacion }}"></div>
-      <div class="field"><label for="f-area">Área</label><input id="f-area" name="area" placeholder="Área solicitante" value="{{ datos_previos.area }}"></div>
-      <div class="field"><label for="f-punto">Punto de atención</label><input id="f-punto" name="punto_atencion" placeholder="Ej: Bogotá" value="{{ datos_previos.punto_atencion }}"></div>
-      <div class="field"><label for="f-fecha">Fecha entrega del anticipo *</label><input id="f-fecha" name="fecha_emision" type="date" value="{{ datos_previos.fecha_emision }}" required></div>
-      <div class="field"><label for="f-fecha-legalizacion">Fecha legalización del anticipo</label><input id="f-fecha-legalizacion" name="fecha_legalizacion" type="date" value="{{ datos_previos.fecha_legalizacion }}"></div>
-    </div>
-
-    <p class="sub-sky form-subtitle">Anticipos recibidos</p>
-    <div class="form-grid">
-      <div class="field"><label for="f-saldo-anterior">Saldo en efectivo mes anterior</label><input id="f-saldo-anterior" name="saldo_efectivo_anterior" type="number" min="0" step="0.01" value="{{ datos_previos.saldo_efectivo_anterior }}"></div>
-      <div class="field"><label for="f-compras">Compras</label><input id="f-compras" name="compras_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.compras_anticipo }}"></div>
-      <div class="field"><label for="f-retiro">Retiro</label><input id="f-retiro" name="retiro_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.retiro_anticipo }}"></div>
-      <div class="field"><label for="f-total-anticipo">Total anticipo recibido</label><input id="f-total-anticipo" name="total_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.total_anticipo }}"></div>
-    </div>
-
-    <p class="sub-sky form-subtitle">Detalle de la legalización</p>
-    <div class="form-grid">
-      <div class="field"><label for="f-num">No. documento *</label><input id="f-num" name="numero_factura" placeholder="Ej: FE123456" value="{{ datos_previos.numero_factura }}" required></div>
-      <div class="field"><label for="f-nit">NIT / CC del proveedor *</label><input id="f-nit" name="nit_proveedor" placeholder="Ej: 900.123.456-7" value="{{ datos_previos.nit_proveedor }}" required></div>
-      <div class="field"><label for="f-prov">Razón social *</label><input id="f-prov" name="nombre_proveedor" placeholder="Ej: Servicios S.A.S" value="{{ datos_previos.nombre_proveedor }}" required></div>
-      <div class="field"><label for="f-descripcion">Descripción</label><input id="f-descripcion" name="descripcion" placeholder="Descripción del gasto" value="{{ datos_previos.descripcion }}"></div>
-      <div class="field"><label for="f-pago">Forma de pago</label><select id="f-pago" name="forma_pago"><option value="">Selecciona…</option><option value="tarjeta" {% if datos_previos.forma_pago == 'tarjeta' %}selected{% endif %}>Tarjeta</option><option value="efectivo" {% if datos_previos.forma_pago == 'efectivo' %}selected{% endif %}>Efectivo</option></select></div>
-      <div class="field"><label for="f-val">Subtotal antes de impuestos *</label><input id="f-val" name="valor_total" type="text" inputmode="decimal" placeholder="Ej: 100000 o 100.000,00" value="{{ datos_previos.valor_total|numero_input }}" required></div>
-      <div class="field"><label for="f-concepto">Concepto o cuenta del gasto *</label><select id="f-concepto" name="concepto_id" required><option value="">Selecciona…</option>{% for c in conceptos %}<option value="{{ c.id }}" {% if datos_previos.concepto_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.cuenta_helisa }} · {{ c.nombre }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="f-centro">Centro de costo *</label><select id="f-centro" name="centro_costo_id" required><option value="">Selecciona…</option>{% for c in centros %}<option value="{{ c.id }}" {% if datos_previos.centro_costo_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}</select></div>
-    </div>
-
-    <section class="impuestos-editor" aria-labelledby="impuestos-titulo">
-      <div class="impuestos-heading"><div><h3 id="impuestos-titulo">Impuestos y retenciones</h3><small>Las tarifas y valores se recalculan y validan al guardar.</small></div><button type="button" class="btn btn-outline" id="agregar-impuesto">+ Agregar impuesto</button></div>
-      <input type="hidden" id="impuestos-json" name="impuestos_json" value="{{ datos_previos.impuestos_json|default:'[]' }}">
-      <div id="impuestos-filas" class="impuestos-filas" aria-live="polite"></div>
-      <dl class="resumen-impuestos"><div><dt>Subtotal</dt><dd id="resumen-subtotal">$0,00</dd></div><div><dt>Total Impuestos (+)</dt><dd id="resumen-impuestos">$0,00</dd></div><div><dt>Total Factura</dt><dd id="resumen-factura">$0,00</dd></div><div><dt>Total Retenciones (-)</dt><dd id="resumen-retenciones">$0,00</dd></div><div class="neto"><dt>Neto a Pagar</dt><dd id="resumen-neto">$0,00</dd></div></dl>
-    </section>
-    {% if requiere_excepcion %}
-    <div class="ext-box" style="margin-top:14px">
-      <label class="check" style="color:var(--ink);font-weight:600">
-        <input type="checkbox" name="es_extemporaneo" value="true" checked> Solicitar excepción por carga extemporánea
-      </label>
-      <div class="field" style="margin-top:8px">
-        <label for="f-just">Justificación *</label>
-        <textarea id="f-just" name="justificacion_extemporanea" required>{{ datos_previos.justificacion_extemporanea }}</textarea>
-      </div>
-      <small>El administrador revisará tu solicitud. Vuelve a adjuntar el soporte antes de enviar.</small>
-    </div>
-    {% endif %}
-
-    <div style="margin-top:16px">
+    <p class="sub-sky form-subtitle">Factura y soporte</p>
+    <div style="margin-bottom:16px">
       <div class="dropzone" tabindex="0" role="button" aria-label="Adjuntar o arrastrar soporte">
         <svg class="icon" style="width:36px;height:36px;color:var(--slate)"><use href="#i-clip"/></svg>
         <b>Arrastra y suelta tu archivo aquí</b>
@@ -112,6 +62,51 @@
 
       <div class="dz-file"></div>
     </div>
+
+    <p class="sub-sky form-subtitle">Datos del anticipo</p>
+    <div class="form-grid">
+      <div class="field"><label for="f-compania">Compañía</label><input id="f-compania" name="compania" placeholder="Nombre de la compañía" value="{{ datos_previos.compania }}"></div>
+      <div class="field"><label for="f-cc">C.C. No.</label><input id="f-cc" name="identificacion_responsable" placeholder="Número de identificación" value="{{ datos_previos.identificacion_responsable|default:usuario.identificacion }}"></div>
+      <div class="field"><label for="f-fecha">Fecha entrega del anticipo *</label><input id="f-fecha" name="fecha_emision" type="date" value="{{ datos_previos.fecha_emision }}" required></div>
+      <div class="field"><label for="f-fecha-legalizacion">Fecha legalización del anticipo</label><input id="f-fecha-legalizacion" name="fecha_legalizacion" type="date" value="{{ datos_previos.fecha_legalizacion }}"></div>
+    </div>
+
+    <p class="sub-sky form-subtitle">Anticipos recibidos</p>
+    <div class="form-grid">
+      <div class="field"><label for="f-saldo-anterior">Saldo en efectivo mes anterior</label><input id="f-saldo-anterior" name="saldo_efectivo_anterior" type="number" min="0" step="0.01" value="{{ datos_previos.saldo_efectivo_anterior }}"></div>
+      <div class="field"><label for="f-compras">Compras</label><input id="f-compras" name="compras_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.compras_anticipo }}"></div>
+      <div class="field"><label for="f-retiro">Retiro</label><input id="f-retiro" name="retiro_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.retiro_anticipo }}"></div>
+      <div class="field"><label for="f-total-anticipo">Total anticipo recibido</label><input id="f-total-anticipo" name="total_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.total_anticipo }}"></div>
+    </div>
+
+    <p class="sub-sky form-subtitle">Detalle de la legalización</p>
+    <div class="form-grid">
+      <div class="field"><label for="f-num">No. documento *</label><input id="f-num" name="numero_factura" placeholder="Ej: FE123456" value="{{ datos_previos.numero_factura }}" required></div>
+      <div class="field"><label for="f-nit">NIT / CC del proveedor *</label><input id="f-nit" name="nit_proveedor" placeholder="Ej: 900.123.456-7" value="{{ datos_previos.nit_proveedor }}" required></div>
+      <div class="field"><label for="f-prov">Razón social *</label><input id="f-prov" name="nombre_proveedor" placeholder="Ej: Servicios S.A.S" value="{{ datos_previos.nombre_proveedor }}" required></div>
+      <div class="field"><label for="f-descripcion">Descripción</label><input id="f-descripcion" name="descripcion" placeholder="Descripción del gasto" value="{{ datos_previos.descripcion }}"></div>
+      <div class="field"><label for="f-pago">Forma de pago</label><select id="f-pago" name="forma_pago"><option value="">Selecciona…</option><option value="tarjeta" {% if datos_previos.forma_pago == 'tarjeta' %}selected{% endif %}>Tarjeta</option><option value="efectivo" {% if datos_previos.forma_pago == 'efectivo' %}selected{% endif %}>Efectivo</option></select></div>
+      <div class="field"><label for="f-val">Subtotal antes de impuestos *</label><input id="f-val" name="valor_total" type="text" inputmode="decimal" placeholder="Ej: 100000 o 100.000,00" value="{{ datos_previos.valor_total|numero_input }}" required></div>
+    </div>
+
+    <section class="impuestos-editor" aria-labelledby="impuestos-titulo">
+      <div class="impuestos-heading"><div><h3 id="impuestos-titulo">Impuestos y retenciones</h3><small>Las tarifas y valores se recalculan y validan al guardar.</small></div><button type="button" class="btn btn-outline" id="agregar-impuesto">+ Agregar impuesto</button></div>
+      <input type="hidden" id="impuestos-json" name="impuestos_json" value="{{ datos_previos.impuestos_json|default:'[]' }}">
+      <div id="impuestos-filas" class="impuestos-filas" aria-live="polite"></div>
+      <dl class="resumen-impuestos"><div><dt>Subtotal</dt><dd id="resumen-subtotal">$0,00</dd></div><div><dt>Total Impuestos (+)</dt><dd id="resumen-impuestos">$0,00</dd></div><div><dt>Total Factura</dt><dd id="resumen-factura">$0,00</dd></div><div><dt>Total Retenciones (-)</dt><dd id="resumen-retenciones">$0,00</dd></div><div class="neto"><dt>Neto a Pagar</dt><dd id="resumen-neto">$0,00</dd></div></dl>
+    </section>
+    {% if requiere_excepcion %}
+    <div class="ext-box" style="margin-top:14px">
+      <label class="check" style="color:var(--ink);font-weight:600">
+        <input type="checkbox" name="es_extemporaneo" value="true" checked> Solicitar excepción por carga extemporánea
+      </label>
+      <div class="field" style="margin-top:8px">
+        <label for="f-just">Justificación *</label>
+        <textarea id="f-just" name="justificacion_extemporanea" required>{{ datos_previos.justificacion_extemporanea }}</textarea>
+      </div>
+      <small>El administrador revisará tu solicitud. Vuelve a adjuntar el soporte antes de enviar.</small>
+    </div>
+    {% endif %}
 
     <div class="alert-soft info">
       <svg class="icon"><use href="#i-bell"/></svg>
@@ -150,7 +145,7 @@
           <td>{{ c.numero_factura }}</td>
           <td>{{ c.fecha_emision|date:"d/m/Y" }}</td>
           <td>{{ c.nombre_proveedor }}</td>
-          <td>{{ c.concepto.nombre }}</td>
+          <td>{{ c.concepto.nombre|default:"Pendiente de asignación" }}</td>
           <td class="num">${{ c.valor_total|numero_localizado }}</td>
           <td>
             <span class="badge badge--{{ c.estado_css }}">{{ c.estado_label }}</span>
@@ -224,6 +219,9 @@
       <div class="row-edit"><svg class="icon"><use href="#i-user"/></svg><input name="nombre_completo" value="{{ usuario.nombre_completo }}" aria-label="Nombre completo" required><svg class="icon"><use href="#i-pencil"/></svg></div>
       <div class="row-edit"><svg class="icon"><use href="#i-mail"/></svg><input name="correo" type="email" value="{{ usuario.correo }}" aria-label="Correo" required><svg class="icon"><use href="#i-pencil"/></svg></div>
       <div class="row-edit"><svg class="icon"><use href="#i-user"/></svg><input name="telefono" value="{{ usuario.telefono|default:'' }}" placeholder="Teléfono" aria-label="Teléfono"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-user"/></svg><input name="cargo" value="{{ usuario.cargo|default:'' }}" placeholder="Cargo" aria-label="Cargo"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-users"/></svg><input name="area" value="{{ usuario.area|default:'' }}" placeholder="Área" aria-label="Área"><svg class="icon"><use href="#i-pencil"/></svg></div>
+      <div class="row-edit"><svg class="icon"><use href="#i-pin"/></svg><input name="punto_atencion" value="{{ usuario.punto_atencion|default:'' }}" placeholder="Punto de atención" aria-label="Punto de atención"><svg class="icon"><use href="#i-pencil"/></svg></div>
       <div class="row-edit"><svg class="icon"><use href="#i-lock"/></svg><input name="password_antigua" type="password" placeholder="Contraseña antigua" autocomplete="current-password"><svg class="icon"><use href="#i-pencil"/></svg></div>
       <div class="row-edit"><svg class="icon"><use href="#i-lock"/></svg><input name="password_nueva" type="password" placeholder="Nueva contraseña" autocomplete="new-password"><svg class="icon"><use href="#i-pencil"/></svg></div>
       <h3 style="margin-top:18px">Dirección</h3>
@@ -245,8 +243,6 @@
       {% csrf_token %}
       <input type="hidden" name="accion_guardar" value="subsanar"><input type="hidden" name="consumo_id">
       <div class="form-grid">
-        <div class="field"><label>Concepto de gasto</label><select name="concepto_id" required>{% for c in conceptos %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
-        <div class="field"><label>Centro de costo</label><select name="centro_costo_id" required>{% for c in centros %}<option value="{{ c.id }}">{{ c.codigo }} · {{ c.nombre }}</option>{% endfor %}</select></div>
         <div class="field"><label>Fecha de emisión</label><input type="date" name="fecha_emision" required></div>
         <div class="field"><label>N.º de factura</label><input name="numero_factura" required></div>
         <div class="field"><label>NIT del proveedor</label><input name="nit_proveedor" required></div>
@@ -263,4 +259,4 @@
 </div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'contabilidad/js/campo_actions.js' %}?v=20261228-impuestos-dinamicos-v1"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'contabilidad/js/campo_actions.js' %}?v=20261228-clasificacion-en-revision-v2"></script>{% endblock %}

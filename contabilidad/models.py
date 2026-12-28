@@ -28,6 +28,9 @@ class Usuario(models.Model):
     rol = models.CharField(max_length=20, default='campo')
     direccion = models.CharField(max_length=180, null=True, blank=True)
     lugar_trabajo = models.CharField(max_length=120, null=True, blank=True)
+    cargo = models.CharField(max_length=120, null=True, blank=True)
+    area = models.CharField(max_length=120, null=True, blank=True)
+    punto_atencion = models.CharField(max_length=120, null=True, blank=True)
     activo = models.BooleanField(default=True)
     token_recuperacion = models.CharField(max_length=255, null=True, blank=True)
 
@@ -91,8 +94,8 @@ class PeriodoContable(models.Model):
 class Consumo(models.Model):
     usuario = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING, related_name='consumos')
     periodo = models.ForeignKey(PeriodoContable, on_delete=models.DO_NOTHING)
-    concepto = models.ForeignKey(ConceptoGasto, on_delete=models.DO_NOTHING)
-    centro_costo = models.ForeignKey(CentroCosto, on_delete=models.DO_NOTHING)
+    concepto = models.ForeignKey(ConceptoGasto, on_delete=models.DO_NOTHING, null=True, blank=True)
+    centro_costo = models.ForeignKey(CentroCosto, on_delete=models.DO_NOTHING, null=True, blank=True)
 
     fecha_emision = models.DateField()
     numero_factura = models.CharField(max_length=50)

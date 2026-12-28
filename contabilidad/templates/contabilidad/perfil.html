@@ -12,6 +12,7 @@
 
   <form class="profile-form" method="post">
     {% csrf_token %}
+    <p class="profile-form-hint">Mantén tus datos actualizados. Los cambios guardados se verán en la revisión de tus consumos.</p>
     <h2>Información personal</h2>
 
     <label class="profile-row">
@@ -29,10 +30,26 @@
       <span class="profile-row-field"><small>Teléfono</small><input name="telefono" value="{{ usuario.telefono|default:'' }}" placeholder="Teléfono"></span>
       <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
     </label>
-    <div class="profile-row profile-readonly">
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-user"/></svg></span>
+      <span class="profile-row-field"><small>Cargo</small><input name="cargo" maxlength="120" value="{{ usuario.cargo|default:'' }}" placeholder="Cargo"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-users"/></svg></span>
+      <span class="profile-row-field"><small>Área</small><input name="area" maxlength="120" value="{{ usuario.area|default:'' }}" placeholder="Área"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <label class="profile-row">
+      <span class="profile-row-icon"><svg class="icon"><use href="#i-pin"/></svg></span>
+      <span class="profile-row-field"><small>Punto de atención</small><input name="punto_atencion" maxlength="120" value="{{ usuario.punto_atencion|default:'' }}" placeholder="Punto de atención"></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
+    <label class="profile-row">
       <span class="profile-row-icon"><svg class="icon"><use href="#i-lock"/></svg></span>
-      <span class="profile-row-field"><small>Identificación</small><input value="{{ usuario.identificacion }}" readonly></span>
-    </div>
+      <span class="profile-row-field"><small>Identificación</small><input name="identificacion" value="{{ usuario.identificacion }}" maxlength="30" autocomplete="off" required></span>
+      <svg class="icon profile-pencil"><use href="#i-pencil"/></svg>
+    </label>
     <label class="profile-row">
       <span class="profile-row-icon"><svg class="icon"><use href="#i-lock"/></svg></span>
       <span class="profile-row-field"><small>Contraseña antigua</small><input name="password_antigua" type="password" autocomplete="current-password"></span>

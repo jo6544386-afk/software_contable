@@ -165,7 +165,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   /* Registrar + Guardar borrador/consumo + Enviar legalización + carga continua (HU-010) */
-  const KEEP = ['concepto_id', 'centro_costo_id', 'fecha_emision', 'nit_proveedor', 'nombre_proveedor'];
+  const KEEP = ['fecha_emision', 'nit_proveedor', 'nombre_proveedor'];
   if (form) {
     const valorFactura = $('#f-val', form);
     const rows = $('#impuestos-filas', form), payload = $('#impuestos-json', form);
@@ -239,7 +239,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }));
 
     form.addEventListener('submit', e => {
-      const obligatorios = ['fecha_emision', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'concepto_id', 'centro_costo_id', 'valor_total'];
+      const obligatorios = ['fecha_emision', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'valor_total'];
       const faltaCampo = obligatorios.some(k => !form[k] || !String(form[k].value).trim());
       if (faltaCampo) {
         e.preventDefault();
@@ -273,7 +273,7 @@ document.addEventListener('DOMContentLoaded', function () {
         KEEP.forEach(k => form[k] && (form[k].value = d[k] || ''));
         U.mostrar('inicio', '#form-consumo');
         form.numero_factura.focus();
-        U.toast('Listo para la siguiente factura: conservé concepto, centro y proveedor.');
+        U.toast('Listo para la siguiente factura: conservé fecha y datos del proveedor.');
       }
     }
     if (form.dataset.previos) U.mostrar('inicio', '#form-consumo');
@@ -285,7 +285,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const f = $('form', sub), d = b.dataset;
     $('[data-motivo]', sub).textContent = d.motivo || 'Sin observación del asistente.';
     f.consumo_id.value = d.id;
-    ['fecha_emision', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'concepto_id', 'centro_costo_id', 'valor_total'].forEach(k => (f[k].value = d[k] || ''));
+    ['fecha_emision', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'valor_total'].forEach(k => (f[k].value = d[k] || ''));
     U.openModal('modal-subsanar');
   }));
 

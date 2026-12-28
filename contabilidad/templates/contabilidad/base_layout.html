@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'contabilidad/css/figma_theme.css' %}?v=20261228-no-back-arrow-v1">
+  <link rel="stylesheet" href="{% static 'contabilidad/css/figma_theme.css' %}?v=20261228-review-clasificacion-v2">
   {% block extra_css %}{% endblock %}
 </head>
 <body class="rol-{{ usuario.rol_menu|default:'guest' }}">
@@ -51,9 +51,10 @@
           </a>
           <a href="{% url 'perfil' %}" class="{% if request.resolver_match.url_name == 'perfil' %}activo{% endif %}"><svg class="icon"><use href="#i-user"/></svg>Perfil</a>
         {% elif usuario.rol_menu == 'asistente' or usuario.rol_menu == 'admin' %}
-          <a href="{% url 'bandeja_consumos' %}" class="{% if request.resolver_match.url_name != 'panel_admin' and request.GET.seccion != 'exportar' and request.GET.seccion != 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-list"/></svg>Bandeja de consumos</a>
+          <a href="{% url 'bandeja_consumos' %}" class="{% if request.resolver_match.url_name != 'panel_admin' and request.resolver_match.url_name != 'perfil' and request.GET.seccion != 'exportar' and request.GET.seccion != 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-list"/></svg>Bandeja de consumos</a>
           <a href="{% url 'panel_contabilidad' %}?seccion=exportar" class="{% if request.resolver_match.url_name != 'panel_admin' and request.GET.seccion == 'exportar' %}activo{% endif %}"><svg class="icon"><use href="#i-export"/></svg>Exportar a Helisa</a>
           <a href="{% url 'panel_contabilidad' %}?seccion=usuarios" class="{% if request.resolver_match.url_name != 'panel_admin' and request.GET.seccion == 'usuarios' %}activo{% endif %}"><svg class="icon"><use href="#i-users"/></svg>Usuarios en campo</a>
+          <a href="{% url 'perfil' %}" class="{% if request.resolver_match.url_name == 'perfil' %}activo{% endif %}"><svg class="icon"><use href="#i-user"/></svg>Perfil</a>
           {% if usuario.rol_menu == 'admin' %}
           <a href="{% url 'panel_admin' %}?seccion=dashboard" class="{% if request.resolver_match.url_name == 'panel_admin' and request.GET.seccion == 'dashboard' or request.resolver_match.url_name == 'panel_admin' and not request.GET.seccion %}activo{% endif %}"><svg class="icon"><use href="#i-home"/></svg>Dashboard</a>
           <a href="{% url 'panel_admin' %}?seccion=excepciones" class="{% if request.resolver_match.url_name == 'panel_admin' and request.GET.seccion == 'excepciones' %}activo{% endif %}"><svg class="icon"><use href="#i-shield"/></svg>Excepciones</a>
