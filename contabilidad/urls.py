@@ -7,6 +7,7 @@ urlpatterns = [
     path('restablecer-contrasena/<str:token>/', views.restablecer_contrasena, name='restablecer_contrasena'),
     path('logout/', views.logout_view, name='logout'),
     path('campo/', views.panel_campo, name='panel_campo'),
+    path('campo/extraer-documento/', views.extraer_datos_documento, name='extraer_datos_documento'),
     path('campo/mis-consumos/', views.mis_consumos, name='mis_consumos'),
     path('campo/notificaciones/', views.notificaciones, name='notificaciones'),
     path('campo/historial/', views.historial, name='historial'),

@@ -32,7 +32,7 @@ TARIFAS_IMPUESTOS = {
 TIPOS_RETENCION = {'RETEFUENTE', 'RETEICA', 'RETEIVA'}
 
 
-def calcular_impuestos_legalizacion(subtotal, filas_json):
+def calcular_impuestos_legalizacion(subtotal, filas_json, total_documento=None):
     """Valida filas no confiables y devuelve importes recalculados con Decimal."""
     try:
         filas = json.loads(filas_json or '[]')
@@ -86,9 +86,18 @@ def calcular_impuestos_legalizacion(subtotal, filas_json):
         resultado.append({'tipo': tipo, 'base': base, 'tarifa': tarifa, 'signo': signo, 'valor': valor})
     impuestos = sum((r['valor'] for r in resultado if r['signo'] > 0), Decimal('0.00'))
     retenciones = sum((r['valor'] for r in resultado if r['signo'] < 0), Decimal('0.00'))
+    total_factura = subtotal + impuestos
+    if total_documento not in (None, ''):
+        try:
+            total_leido = parse_decimal(total_documento).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        except (InvalidOperation, TypeError, ValueError):
+            total_leido = None
+        # Algunas facturas muestran impuestos con centavos, pero redondean el total al peso.
+        if total_leido is not None and abs(total_leido - total_factura) <= Decimal('1.00'):
+            total_factura = total_leido
     return resultado, {'subtotal': subtotal, 'impuestos': impuestos,
-                       'total_factura': subtotal + impuestos, 'retenciones': retenciones,
-                       'neto': subtotal + impuestos - retenciones}
+                       'total_factura': total_factura, 'retenciones': retenciones,
+                       'neto': total_factura - retenciones}
 
 
 def calcular_tasa_aprobacion(total_cargas: int, cargas_aprobadas: int) -> int:

@@ -1,0 +1,6 @@
+pymupdf
+pytesseract
+Pillow
+openpyxl
+pandas
+xlrd

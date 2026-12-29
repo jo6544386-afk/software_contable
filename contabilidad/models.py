@@ -101,6 +101,8 @@ class Consumo(models.Model):
     numero_factura = models.CharField(max_length=50)
     nit_proveedor = models.CharField(max_length=30)
     nombre_proveedor = models.CharField(max_length=150)
+    descripcion = models.CharField(max_length=500, null=True, blank=True)
+    forma_pago = models.CharField(max_length=30, null=True, blank=True)
     valor_total = models.DecimalField(max_digits=15, decimal_places=2)
 
     estado = models.CharField(max_length=30, default='PENDIENTE')

@@ -12,7 +12,7 @@ from xml.etree.ElementTree import ParseError
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.contrib import messages
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
@@ -45,7 +45,7 @@ from .reglas_negocio import (
 )
 from .numeros import parse_decimal
 
-EXTENSIONES_VALIDAS = {'.pdf', '.jpg', '.jpeg', '.png', '.xml'}
+EXTENSIONES_VALIDAS = {'.pdf', '.jpg', '.jpeg', '.png', '.webp', '.xml', '.xlsx', '.xls', '.csv'}
 MAX_TAMANO = 10 * 1024 * 1024  # 10 MB (HU-001)
 RUTA_POR_ROL = {'campo': 'panel_campo', 'asistente': 'panel_contabilidad', 'admin': 'panel_admin'}
 RECUPERACION_SALT = 'utipec-password-recovery-v1'
@@ -234,9 +234,17 @@ def panel_campo(request):
                 'datos_previos': datos_previos,
             })
 
+        fecha_legalizacion_raw = (request.POST.get('fecha_legalizacion') or '').strip()
+        try:
+            fecha_legalizacion = date.fromisoformat(fecha_legalizacion_raw)
+        except ValueError:
+            fecha_legalizacion = None
+
         numero_factura = (request.POST.get('numero_factura') or '').strip()
         nit_proveedor = (request.POST.get('nit_proveedor') or '').strip()
         nombre_proveedor = (request.POST.get('nombre_proveedor') or '').strip()
+        descripcion = (request.POST.get('descripcion') or '').strip()
+        forma_pago = (request.POST.get('forma_pago') or '').strip().lower()
         concepto_id = request.POST.get('concepto_id')
         centro_costo_id = request.POST.get('centro_costo_id')
         valor_total = (request.POST.get('valor_total') or '').strip()
@@ -255,7 +263,8 @@ def panel_campo(request):
 
         try:
             filas_impuesto, resumen_impuestos = calcular_impuestos_legalizacion(
-                valor_decimal or 0, request.POST.get('impuestos_json', '[]')
+                valor_decimal or 0, request.POST.get('impuestos_json', '[]'),
+                request.POST.get('total_factura_detectado'),
             )
         except ValueError as exc:
             filas_impuesto, resumen_impuestos = [], None
@@ -266,6 +275,12 @@ def panel_campo(request):
             consumo = get_object_or_404(
                 Consumo, id=request.POST.get('consumo_id'), usuario=usuario, estado='RECHAZADO'
             )
+            if not all([numero_factura, nit_proveedor, nombre_proveedor, descripcion, forma_pago]):
+                messages.error(request, "Completa todos los datos obligatorios de la factura.")
+                return redirect('panel_campo')
+            if forma_pago not in {'tarjeta', 'efectivo'}:
+                messages.error(request, "Selecciona una forma de pago válida.")
+                return redirect('panel_campo')
             if not valor_valido:
                 messages.error(request, "El valor total debe ser un número mayor que cero.")
                 return redirect('panel_campo')
@@ -284,6 +299,8 @@ def panel_campo(request):
             consumo.numero_factura = numero_factura
             consumo.nit_proveedor = nit_proveedor
             consumo.nombre_proveedor = nombre_proveedor
+            consumo.descripcion = descripcion
+            consumo.forma_pago = forma_pago
             if concepto_id:
                 consumo.concepto_id = concepto_id
             if centro_costo_id:
@@ -309,8 +326,11 @@ def panel_campo(request):
             return redirect('panel_campo')
 
         # Validación de campos obligatorios en registro nuevo
-        if not all([numero_factura, nit_proveedor, nombre_proveedor, valor_total]):
+        if not all([numero_factura, nit_proveedor, nombre_proveedor, descripcion, forma_pago, valor_total]) or fecha_legalizacion is None:
             messages.error(request, "Completa todos los campos obligatorios del consumo.")
+            datos_previos = request.POST
+        elif forma_pago not in {'tarjeta', 'efectivo'}:
+            messages.error(request, "Selecciona una forma de pago válida.")
             datos_previos = request.POST
         elif not valor_valido:
             messages.error(request, "El valor total debe ser un número mayor que cero.")
@@ -326,7 +346,7 @@ def panel_campo(request):
         else:
             ext = os.path.splitext(archivo.name)[1].lower()
             if ext not in EXTENSIONES_VALIDAS or archivo.size > MAX_TAMANO or archivo.size == 0:
-                messages.error(request, "Archivo inválido: solo PDF, JPG, PNG, XML de máximo 10 MB.")
+                messages.error(request, "Archivo inválido: PDF, JPG, PNG, WEBP, Excel/CSV o XML de máximo 10 MB.")
                 datos_previos = request.POST
             else:
                 validacion = validar_reglas_carga(fecha_emision)
@@ -351,7 +371,8 @@ def panel_campo(request):
                             usuario=usuario, periodo=periodo, concepto_id=concepto_id or None,
                             centro_costo_id=centro_costo_id or None, fecha_emision=fecha_emision,
                             numero_factura=numero_factura, nit_proveedor=nit_proveedor,
-                            nombre_proveedor=nombre_proveedor, valor_total=resumen_impuestos['total_factura'],
+                            nombre_proveedor=nombre_proveedor, descripcion=descripcion, forma_pago=forma_pago,
+                            valor_total=resumen_impuestos['total_factura'],
                             estado=estado_inicial, es_extemporaneo=marca_extemp
                         )
                         FacturaImpuesto.objects.bulk_create([
@@ -502,6 +523,27 @@ def marcar_notificaciones_leidas(request):
     if request.method == 'POST':
         Notificacion.objects.filter(usuario=request.usuario, leida=False).update(leida=True)
     return HttpResponse(status=204)
+
+
+@require_POST
+@rol_requerido('campo')
+def extraer_datos_documento(request):
+    """API JSON para autocompletar una legalizaciÃ³n desde un documento."""
+    archivo = request.FILES.get('archivo')
+    if not archivo:
+        return JsonResponse({'ok': False, 'error': 'Adjunta un archivo para analizar.'}, status=400)
+    try:
+        from .extractor_documental import ExtractorError, extraer_documento
+
+        datos = extraer_documento(archivo)
+        return JsonResponse({'ok': True, 'datos': datos})
+    except ExtractorError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=exc.status)
+    except Exception:
+        return JsonResponse(
+            {'ok': False, 'error': 'No fue posible analizar el documento. Puedes continuar ingresando los datos manualmente.'},
+            status=500,
+        )
 
 
 def guardar_soporte_fisico(consumo, archivo):

@@ -24,7 +24,7 @@ document.addEventListener('DOMContentLoaded', function () {
    HU-001 validación de archivo + cámara · HU-010 carga continua · HU-005 subsanar rechazados · notificaciones leídas. */
 (function () {
   const U = window.UTIPEC, $ = (s, c = document) => c.querySelector(s), $$ = (s, c = document) => [...c.querySelectorAll(s)];
-  const EXT = ['pdf', 'jpg', 'jpeg', 'png', 'xml'], MAX_MB = 10;
+  const EXT = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'xlsx', 'xls', 'csv', 'xml'], MAX_MB = 10;
 
   function asignarArchivo(input, label, file) {
     if (!input || !file) return false;
@@ -40,13 +40,14 @@ document.addEventListener('DOMContentLoaded', function () {
       label.style.display = 'block';
       label.textContent = '📎 ' + file.name + ' (' + (file.size / 1048576).toFixed(2) + ' MB)';
     }
+    input.dispatchEvent(new Event('change', { bubbles: true }));
     return Boolean(input.files && input.files[0]);
   }
 
   function esArchivoValido(file) {
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (!EXT.includes(ext)) {
-      U.toast('Formato no permitido. Usa PDF, JPG, PNG o XML.', 'error');
+      U.toast('Formato no permitido. Usa PDF, imágenes, Excel, CSV o XML.', 'error');
       return false;
     }
     if (file.size > MAX_MB * 1048576) {
@@ -169,7 +170,27 @@ document.addEventListener('DOMContentLoaded', function () {
   if (form) {
     const valorFactura = $('#f-val', form);
     const rows = $('#impuestos-filas', form), payload = $('#impuestos-json', form);
+    const totalFacturaDetectado = $('#total-factura-detectado', form);
+    let impuestosEditadosManualmente = false;
+    let impuestosAutollenados = false;
     const rates = { IVA: [0, 5, 19], IMPOCONSUMO: [4, 8, 16], RETEFUENTE: [0.5, 1, 1.5, 2, 2.5, 3.5, 4], RETEICA: [], RETEIVA: [15] };
+    const parseMoney = value => {
+      let text = String(value ?? '').trim().replace(/\s|COP|\$/gi, '');
+      if (!text) return 0;
+      const comma = text.lastIndexOf(','), dot = text.lastIndexOf('.');
+      if (comma >= 0 && dot >= 0) {
+        text = comma > dot ? text.replace(/\./g, '').replace(',', '.') : text.replace(/,/g, '');
+      } else if (comma >= 0 || dot >= 0) {
+        const separator = comma >= 0 ? ',' : '.', pieces = text.split(separator);
+        const miles = pieces.length > 2
+          ? pieces.slice(1).every(part => part.length === 3)
+          : pieces.length === 2 && pieces[1].length === 3 && pieces[0].replace(/^[+-]/, '') !== '0';
+        if (miles) text = pieces.join('');
+        else if (separator === ',') text = text.replace(',', '.');
+      }
+      const parsed = Number(text);
+      return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+    };
     const money = value => '$' + (Math.round((Number(value) + Number.EPSILON) * 100) / 100).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const addRow = (initial = null) => {
       if (rows.children.length >= 30) return U.toast('Puedes agregar máximo 30 impuestos.', 'error');
@@ -190,7 +211,12 @@ document.addEventListener('DOMContentLoaded', function () {
         syncRateControl();
       };
       type.addEventListener('change', configure); rate.addEventListener('change', syncRateControl); custom.addEventListener('input', update);
-      $('.tax-remove', row).addEventListener('click', () => { row.remove(); update(); });
+      $('.tax-remove', row).addEventListener('click', () => {
+        impuestosEditadosManualmente = true;
+        totalFacturaDetectado.value = '';
+        row.remove();
+        update();
+      });
       configure();
       if (initial && initial.tarifa !== undefined) {
         const desired = String(initial.tarifa);
@@ -200,7 +226,7 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     };
     const update = () => {
-      const subtotal = Math.max(0, Number(valorFactura?.value || 0)), entries = [];
+      const subtotal = parseMoney(valorFactura?.value), entries = [];
       const iva = [...rows.children].filter(row => $('.tax-type', row).value === 'IVA').reduce((sum, row) => {
         const select = $('.tax-rate', row), custom = $('.tax-custom', row);
         const rate = select.value === 'custom' ? Number(custom.value || 0) : Number(select.value || 0);
@@ -218,18 +244,162 @@ document.addEventListener('DOMContentLoaded', function () {
         entries.push({ tipo: type, tarifa, base: baseType });
         if (sign > 0) positive += value; else negative += value;
       });
+      const totalCalculado = subtotal + positive;
+      const totalLeido = totalFacturaDetectado.value ? parseMoney(totalFacturaDetectado.value) : null;
+      const totalFactura = totalLeido !== null && Math.abs(totalLeido - totalCalculado) <= 1
+        ? totalLeido : totalCalculado;
       payload.value = JSON.stringify(entries);
       $('#resumen-subtotal', form).textContent = money(subtotal); $('#resumen-impuestos', form).textContent = money(positive);
-      $('#resumen-factura', form).textContent = money(subtotal + positive); $('#resumen-retenciones', form).textContent = money(negative);
-      $('#resumen-neto', form).textContent = money(subtotal + positive - negative);
+      $('#resumen-factura', form).textContent = money(totalFactura); $('#resumen-retenciones', form).textContent = money(negative);
+      $('#resumen-neto', form).textContent = money(totalFactura - negative);
     };
-    $('#agregar-impuesto', form)?.addEventListener('click', addRow);
-    valorFactura?.addEventListener('input', update);
+    $('#agregar-impuesto', form)?.addEventListener('click', () => {
+      impuestosEditadosManualmente = true;
+      totalFacturaDetectado.value = '';
+      addRow();
+    });
+    rows.addEventListener('input', () => {
+      impuestosEditadosManualmente = true;
+      totalFacturaDetectado.value = '';
+      update();
+    }, true);
+    rows.addEventListener('change', () => {
+      impuestosEditadosManualmente = true;
+      totalFacturaDetectado.value = '';
+      update();
+    }, true);
+    valorFactura?.addEventListener('input', () => {
+      valorFactura.dataset.usuarioEdito = '1';
+      totalFacturaDetectado.value = '';
+      update();
+    });
+    valorFactura?.addEventListener('change', () => {
+      valorFactura.dataset.usuarioEdito = '1';
+      totalFacturaDetectado.value = '';
+      update();
+    });
     let previos = [];
     try { previos = JSON.parse(payload.value || '[]'); } catch (_) { previos = []; }
     if (Array.isArray(previos) && previos.length) previos.forEach(addRow);
     else addRow();
     update();
+
+    const estadoExtraccion = $('#estado-extraccion', form);
+    const camposExtraibles = [
+      ['f-num', 'numero_factura'], ['f-nit', 'nit'], ['f-prov', 'proveedor'],
+      ['f-fecha', 'fecha'], ['f-descripcion', 'descripcion'], ['f-pago', 'forma_pago'], ['f-val', 'subtotal'],
+    ];
+    let intentoExtraccion = 0;
+    camposExtraibles.forEach(([id]) => {
+      const campo = $('#' + id, form);
+      campo.addEventListener('input', () => { campo.dataset.usuarioEdito = '1'; });
+      campo.addEventListener('change', () => { campo.dataset.usuarioEdito = '1'; });
+    });
+
+    const autollenarCampo = (id, valor) => {
+      const campo = $('#' + id, form);
+      if (!valor || campo.dataset.usuarioEdito === '1') return false;
+      if (campo.value.trim() && campo.dataset.autollenado !== '1') return false;
+      campo.value = String(valor);
+      campo.dataset.autollenado = '1';
+      return true;
+    };
+
+    const extraerDocumento = async () => {
+      const archivo = inputArchivo?.files?.[0];
+      const intento = ++intentoExtraccion;
+      if (!archivo) {
+        totalFacturaDetectado.value = '';
+        update();
+        estadoExtraccion.hidden = true;
+        estadoExtraccion.textContent = '';
+        return;
+      }
+      totalFacturaDetectado.value = '';
+      update();
+      const extension = (archivo.name.split('.').pop() || '').toLowerCase();
+      if (extension === 'xml') {
+        estadoExtraccion.textContent = 'XML adjunto. La extracción automática está disponible para PDF, imágenes y Excel/CSV.';
+        estadoExtraccion.hidden = false;
+        return;
+      }
+      const tipoDocumento = extension === 'pdf' ? 'PDF (texto/OCR)'
+        : ['jpg', 'jpeg', 'png', 'webp'].includes(extension) ? 'imagen con OCR'
+          : extension === 'csv' ? 'CSV' : 'libro Excel';
+      estadoExtraccion.textContent = `Analizando ${tipoDocumento}: ${archivo.name}…`;
+      estadoExtraccion.hidden = false;
+      const datosFormulario = new FormData();
+      datosFormulario.append('archivo', archivo);
+      const token = $('input[name="csrfmiddlewaretoken"]', form)?.value;
+      if (token) datosFormulario.append('csrfmiddlewaretoken', token);
+
+      try {
+        const respuesta = await fetch(form.dataset.extractUrl, {
+          method: 'POST',
+          body: datosFormulario,
+          credentials: 'same-origin',
+          headers: token ? { 'X-CSRFToken': token } : {},
+        });
+        const resultado = await respuesta.json().catch(() => ({}));
+        if (intento !== intentoExtraccion) return;
+        if (!respuesta.ok || !resultado.ok) throw new Error(resultado.error || 'No fue posible analizar el archivo.');
+
+        const datos = resultado.datos || {};
+        const campoSubtotal = $('#f-val', form);
+        if (datos.total && campoSubtotal.dataset.usuarioEdito !== '1' && !impuestosEditadosManualmente) {
+          totalFacturaDetectado.value = datos.total;
+        }
+        let camposLlenados = 0;
+        let camposProtegidos = 0;
+        camposExtraibles.forEach(([id, clave]) => {
+          let valor = datos[clave];
+          if (clave === 'descripcion' && Array.isArray(datos.items) && datos.items.length) {
+            valor = datos.items.map(item => item.descripcion).filter(Boolean).join('; ') || valor;
+          }
+          if (clave === 'subtotal' && !valor && datos.total
+              && !(datos.impuestos_detectados || []).length) valor = datos.total;
+          if (valor && autollenarCampo(id, valor)) camposLlenados += 1;
+          else if (valor) camposProtegidos += 1;
+        });
+
+        const subtotal = $('#f-val', form);
+        const baseSinCambiosManuales = subtotal.dataset.usuarioEdito !== '1'
+          && (!subtotal.value.trim() || subtotal.dataset.autollenado === '1');
+        let impuestosAplicados = false;
+        const impuestos = Array.isArray(datos.impuestos) ? datos.impuestos : [];
+        if (!impuestosEditadosManualmente && baseSinCambiosManuales && impuestos.length) {
+          rows.replaceChildren();
+          impuestos.forEach(impuesto => addRow(impuesto));
+          impuestosAplicados = true;
+          impuestosAutollenados = true;
+        } else if (!impuestosEditadosManualmente && baseSinCambiosManuales && impuestosAutollenados) {
+          rows.replaceChildren();
+          addRow();
+          impuestosAutollenados = false;
+        }
+        update();
+
+        if (!camposLlenados && !impuestosAplicados) {
+          estadoExtraccion.textContent = camposProtegidos
+            ? 'Se detectaron datos, pero se conservaron los campos que ya tenían información o edición manual.'
+            : 'No se detectaron campos para autocompletar. Puedes continuar diligenciándolos manualmente.';
+          if (datos.total) estadoExtraccion.textContent += ` Total leído: $${datos.total} COP.`;
+          return;
+        }
+        const metodo = { pdf_texto: 'PDF con texto', pdf_ocr: 'PDF con OCR', imagen_ocr: 'imagen con OCR', excel: 'Excel', csv: 'CSV' }[datos.metodo_extraccion] || 'documento';
+        let mensaje = `Datos detectados desde ${metodo}. Revisa la información y los valores antes de guardar.`;
+        if (camposProtegidos) mensaje += ' Se conservaron los campos que ya tenían información o edición manual.';
+        if (datos.total && !datos.subtotal && (datos.impuestos_detectados || []).length) mensaje += ' No se identificó subtotal; verifica el valor base y los impuestos.';
+        if (datos.total && !datos.subtotal && !(datos.impuestos_detectados || []).length) mensaje += ' Como no se detectaron impuestos, se uso el total como base; verifica el resumen.';
+        if (datos.total) mensaje += ` Total leído: $${datos.total} COP.`;
+        if (datos.iva && !impuestosAplicados) mensaje += ` IVA leído: $${datos.iva} COP; confirma su tarifa en el detalle de impuestos.`;
+        estadoExtraccion.textContent = mensaje;
+      } catch (error) {
+        if (intento !== intentoExtraccion) return;
+        estadoExtraccion.textContent = error.message || 'No fue posible analizar el archivo. Puedes continuar manualmente.';
+      }
+    };
+    inputArchivo?.addEventListener('change', extraerDocumento);
 
     let modo = 'legalizar';
     const modoInput = $('#modo-envio', form);
@@ -239,7 +409,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }));
 
     form.addEventListener('submit', e => {
-      const obligatorios = ['fecha_emision', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'valor_total'];
+      const obligatorios = ['fecha_emision', 'fecha_legalizacion', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'descripcion', 'forma_pago', 'valor_total'];
       const faltaCampo = obligatorios.some(k => !form[k] || !String(form[k].value).trim());
       if (faltaCampo) {
         e.preventDefault();
@@ -285,7 +455,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const f = $('form', sub), d = b.dataset;
     $('[data-motivo]', sub).textContent = d.motivo || 'Sin observación del asistente.';
     f.consumo_id.value = d.id;
-    ['fecha_emision', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'valor_total'].forEach(k => (f[k].value = d[k] || ''));
+    ['fecha_emision', 'numero_factura', 'nit_proveedor', 'nombre_proveedor', 'descripcion', 'valor_total'].forEach(k => (f[k].value = d[k] || ''));
+    f.forma_pago.value = d.formaPago || '';
     U.openModal('modal-subsanar');
   }));
 
