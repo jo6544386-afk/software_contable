@@ -101,6 +101,7 @@
                             data-centro-costo-id="{{ c.centro_costo_id }}"
                             data-estado="{{ c.estado_label }}"
                             data-valor="{{ c.valor_total|numero_input }}"
+                            data-fiscal="{{ c.resumen_fiscal_json|escape }}"
                             data-soportes="{{ c.soportes_json|escape }}">
                             👁 Revisar
                         </button>
@@ -151,8 +152,13 @@
                         <p><strong>N.º de factura</strong><span id="det_factura_text"></span></p>
                         <p><strong>Concepto</strong><span id="det_concepto"></span></p>
                         <p><strong>Centro de costo</strong><span id="det_centro"></span></p>
+                        <p><strong>Subtotal</strong><span id="det_subtotal_text">—</span></p>
+                        <p><strong>Impuestos (+)</strong><span id="det_impuestos_text">—</span></p>
+                        <p><strong>Retenciones (−)</strong><span id="det_retenciones_text">—</span></p>
+                        <p><strong>Neto a pagar</strong><span id="det_neto_text">—</span></p>
                         <p class="review-total"><strong>Valor total</strong><span id="det_valor_text"></span></p>
                     </div>
+                    <div id="det_impuestos_detalle" style="margin-top:8px;font-size:11.5px;color:var(--muted)"></div>
                     <div class="review-edit-fields">
                         <span class="review-edit-heading">Editar información</span>
                         <label>N.º de factura<input type="text" name="numero_factura" id="det_factura"></label>
@@ -207,19 +213,51 @@
     <div class="card users-table-card">
         <div class="users-table-title"><h3>Directorio de funcionarios</h3><span>{{ total_usuarios_campo }} registros</span></div>
         <div class="table-wrap"><table class="table users-table">
-            <thead class="users-table-heading"><tr><th>Funcionario</th><th>Identificacion</th><th>Contacto</th><th>Cargo</th><th>Área</th><th>Punto de atención</th><th>Consumos pendientes</th><th>Ultimo consumo</th><th>Estado</th><th>Historial</th></tr></thead>
-            <thead><tr><th>Nombre</th><th>Identificación</th><th>Correo</th><th>Teléfono</th><th>Estado</th></tr></thead>
+            <thead class="users-table-heading">
+                <tr>
+                    <th>Funcionario</th>
+                    <th>Contacto</th>
+                    <th class="col-center">Pendientes</th>
+                    <th>Último consumo</th>
+                    <th class="col-center">Estado</th>
+                    <th class="col-center">Cargas</th>
+                </tr>
+            </thead>
             <tbody id="usersTableBody">
                 {% for u in usuarios_campo %}
-                <tr data-user-search="{{ u.nombre_completo }} {{ u.identificacion }} {{ u.correo }}">
-                    <td><div class="user-person"><span class="user-avatar">{{ u.iniciales }}</span><div><strong>{{ u.nombre_completo }}</strong><small>Funcionario de campo</small></div></div></td><td>{{ u.identificacion }}</td><td><a href="mailto:{{ u.correo }}">{{ u.correo }}</a><small>{{ u.telefono|default:"Sin teléfono" }}</small></td><td>{{ u.cargo|default:"-" }}</td><td>{{ u.area|default:"-" }}</td><td>{{ u.punto_atencion|default:"-" }}</td>
-                    <td><span class="pending-count">{{ u.pendientes }}</span></td><td>{% if u.ultimo_consumo %}{{ u.ultimo_consumo|date:"d/m/Y H:i" }}{% else %}Sin consumos{% endif %}</td><td>{% if u.activo %}<span class="user-status user-status-active">Activo</span>{% else %}<span class="user-status user-status-inactive">Inactivo</span>{% endif %}</td><td><button type="button" class="btn btn-outline btn-user-history" data-user-history-toggle aria-expanded="false">Visualizar cargas ({{ u.historial_cargas|length }})</button></td>
+                <tr data-user-search="{{ u.nombre_completo }} {{ u.identificacion }} {{ u.correo }} {{ u.cargo|default:'' }} {{ u.area|default:'' }} {{ u.punto_atencion|default:'' }}">
+                    <td>
+                        <div class="user-person">
+                            <span class="user-avatar">{{ u.iniciales }}</span>
+                            <div class="user-person-meta">
+                                <strong>{{ u.nombre_completo }}</strong>
+                                <small>CC {{ u.identificacion }}{% if u.cargo %} · {{ u.cargo }}{% endif %}{% if u.area %} · {{ u.area }}{% endif %}{% if u.punto_atencion %} · {{ u.punto_atencion }}{% endif %}</small>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="user-contact-cell">
+                        <a href="mailto:{{ u.correo }}">{{ u.correo }}</a>
+                        <small>{{ u.telefono|default:"Sin teléfono" }}</small>
+                    </td>
+                    <td class="col-center"><span class="pending-count {% if u.pendientes == 0 %}is-zero{% endif %}">{{ u.pendientes }}</span></td>
+                    <td class="user-date-cell">{% if u.ultimo_consumo %}{{ u.ultimo_consumo|date:"d/m/Y H:i" }}{% else %}<span class="text-muted">Sin consumos</span>{% endif %}</td>
+                    <td class="col-center">{% if u.activo %}<span class="user-status user-status-active">Activo</span>{% else %}<span class="user-status user-status-inactive">Inactivo</span>{% endif %}</td>
+                    <td class="col-center"><button type="button" class="btn btn-outline btn-user-history" data-user-history-toggle aria-expanded="false">Ver ({{ u.historial_cargas|length }})</button></td>
                 </tr>
-                <tr class="user-history-row" hidden><td colspan="10"><div class="table-wrap"><table class="table"><thead><tr><th>Fecha de carga</th><th>Factura</th><th>Proveedor</th><th>Concepto</th><th>Centro de costo</th><th>Valor</th><th>Estado</th></tr></thead><tbody>
-                    {% for carga in u.historial_cargas %}
-                    <tr><td>{{ carga.fecha_carga|date:"d/m/Y H:i" }}</td><td>{{ carga.numero_factura }}</td><td>{{ carga.nombre_proveedor }}</td><td>{{ carga.concepto.nombre|default:"Por asignar" }}</td><td>{{ carga.centro_costo.codigo|default:"Por asignar" }}</td><td>${{ carga.valor_total|numero_localizado }}</td><td><span class="badge badge--{{ carga.estado_css }}">{{ carga.estado_label }}</span></td></tr>
-                    {% empty %}<tr><td colspan="7">Este usuario todavía no tiene cargas.</td></tr>{% endfor %}
-                </tbody></table></div></td></tr>
+                <tr class="user-history-row" hidden>
+                    <td colspan="6">
+                        <div class="user-history-panel">
+                            <div class="table-wrap"><table class="table users-history-table">
+                                <thead><tr><th>Fecha de carga</th><th>Factura</th><th>Proveedor</th><th>Concepto</th><th>Centro</th><th class="num">Valor</th><th class="col-center">Estado</th></tr></thead>
+                                <tbody>
+                                    {% for carga in u.historial_cargas %}
+                                    <tr><td>{{ carga.fecha_carga|date:"d/m/Y H:i" }}</td><td>{{ carga.numero_factura }}</td><td>{{ carga.nombre_proveedor }}</td><td>{{ carga.concepto.nombre|default:"Por asignar" }}</td><td>{{ carga.centro_costo.codigo|default:"Por asignar" }}</td><td class="num">${{ carga.valor_total|numero_localizado }}</td><td class="col-center"><span class="badge badge--{{ carga.estado_css }}">{{ carga.estado_label }}</span></td></tr>
+                                    {% empty %}<tr><td colspan="7" class="user-history-empty">Este usuario todavía no tiene cargas registradas.</td></tr>{% endfor %}
+                                </tbody>
+                            </table></div>
+                        </div>
+                    </td>
+                </tr>
                 {% endfor %}
             </tbody>
         </table></div>
@@ -278,7 +316,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'contabilidad/js/contable_visor.js' %}?v=20261228-review-concepto-centro-v3"></script>
+<script src="{% static 'contabilidad/js/contable_visor.js' %}?v=20261229-decimal-tax-v1"></script>
 <script>
     const exportChecks = [...document.querySelectorAll('#exportForm input[name="ids"]')];
     const selectAllExport = document.getElementById('selectAllExport');

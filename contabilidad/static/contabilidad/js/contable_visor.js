@@ -58,9 +58,59 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const rawValue = String(button.dataset.valor || '0').trim().replace(',', '.');
             const numericValue = Number(rawValue);
-            $('det_valor_text').textContent = Number.isFinite(numericValue)
-                ? new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(numericValue)
-                : '$0';
+            const fmtCop = val => {
+                const n = Number(String(val ?? '0').trim().replace(',', '.'));
+                return Number.isFinite(n)
+                    ? new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
+                    : '$0,00';
+            };
+            let fiscal = null;
+            try { fiscal = JSON.parse(button.dataset.fiscal || 'null'); } catch (_) { fiscal = null; }
+            const subEl = $('det_subtotal_text');
+            const impEl = $('det_impuestos_text');
+            const retEl = $('det_retenciones_text');
+            const netEl = $('det_neto_text');
+            const detImpEl = $('det_impuestos_detalle');
+            if (fiscal && subEl && impEl && retEl && netEl) {
+                subEl.textContent = fmtCop(fiscal.subtotal);
+                impEl.textContent = fmtCop(fiscal.impuestos);
+                retEl.textContent = fmtCop(fiscal.retenciones);
+                netEl.textContent = fmtCop(fiscal.neto);
+                $('det_valor_text').textContent = fmtCop(fiscal.total_factura);
+                if (detImpEl) {
+                    detImpEl.replaceChildren();
+                    if (Array.isArray(fiscal.detalle) && fiscal.detalle.length) {
+                        fiscal.detalle.forEach(item => {
+                            const line = document.createElement('div');
+                            line.style.display = 'flex';
+                            line.style.justifyContent = 'space-between';
+                            line.style.padding = '2px 0';
+                            const signo = item.signo > 0 ? '+' : '−';
+                            const left = document.createElement('span');
+                            left.textContent = `${item.tipo} (${item.tarifa}%) · base ${fmtCop(item.base)}`;
+                            const right = document.createElement('strong');
+                            right.textContent = `${signo}${fmtCop(item.valor)}`;
+                            line.append(left, right);
+                            detImpEl.appendChild(line);
+                        });
+                    }
+                    if (fiscal.cuadra === false) {
+                        const warn = document.createElement('div');
+                        warn.style.color = '#b42318';
+                        warn.style.fontWeight = '700';
+                        warn.style.marginTop = '4px';
+                        warn.textContent = 'Atención: subtotal + impuestos no coincide con valor total guardado.';
+                        detImpEl.appendChild(warn);
+                    }
+                }
+            } else {
+                $('det_valor_text').textContent = Number.isFinite(numericValue) ? fmtCop(numericValue) : '$0,00';
+                if (subEl) subEl.textContent = '—';
+                if (impEl) impEl.textContent = '—';
+                if (retEl) retEl.textContent = '—';
+                if (netEl) netEl.textContent = '—';
+                if (detImpEl) detImpEl.replaceChildren();
+            }
             $('det_factura').value = button.dataset.factura || '';
             $('det_nit').value = button.dataset.nit || '';
             $('det_proveedor').value = button.dataset.proveedor || '';

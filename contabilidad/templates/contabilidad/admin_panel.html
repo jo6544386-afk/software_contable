@@ -52,8 +52,9 @@
 
     <div class="card admin-quick-card">
         <h3>Accesos rápidos</h3>
-        <div class="admin-quick-links">
+        <div class="admin-quick-links" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
             <button type="button" class="btn btn-primary" onclick="mostrarSeccion('sec-crear-usuario', null)">+ Crear Usuario</button>
+            <button type="button" class="btn btn-sky" onclick="location.href='{% url 'gestion_anticipos' %}'">Depositar Anticipo</button>
             <button type="button" class="btn btn-secondary" onclick="mostrarSeccion('sec-tiempos', null)">Administración de Tiempos</button>
             <button type="button" class="btn btn-success" onclick="mostrarSeccion('sec-reportes', null)">Panel de Reportes</button>
             <button type="button" class="btn btn-secondary" onclick="mostrarSeccion('sec-auditoria', null)">Historial del Sistema</button>
@@ -96,78 +97,172 @@
 </div>
 
 <div id="sec-tiempos" class="seccion-panel admin-section-page">
-    <div class="card admin-table-card">
+    <div class="card admin-table-card tiempos-card">
         <div class="admin-card-heading">
             <div><p class="admin-eyebrow">CONTROL CONTABLE</p><h2>Periodos contables</h2><p>Administra la apertura, cierre y estado de cada ciclo contable.</p></div>
-            <span class="admin-heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg></span>
+            <div class="tiempos-head-meta">
+                <span class="tiempos-count">{{ periodos|length }} periodos</span>
+                <span class="admin-heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg></span>
+            </div>
         </div>
-        <div class="admin-table-wrap"><table class="admin-table">
-            <thead><tr><th>Año</th><th>Mes</th><th>Inicio</th><th>Fin</th><th>Estado</th><th>Cambiar Estado</th></tr></thead>
+        <div class="period-create-wrap">
+            <form method="POST" class="period-create-form" id="formCrearPeriodo">
+                {% csrf_token %}
+                <input type="hidden" name="tipo_form" value="crear_periodo">
+                <label>Año
+                    <input type="number" name="anio" id="p-anio" min="2000" max="2100" value="{{ hoy_anio }}" required>
+                </label>
+                <label>Mes
+                    <select name="mes" id="p-mes" required>
+                        {% for num, nombre in meses_choices %}
+                        <option value="{{ num }}" {% if num == hoy_mes %}selected{% endif %}>{{ num|stringformat:"02d" }} · {{ nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Fecha inicio carga
+                    <input type="date" name="fecha_inicio" id="p-inicio" value="{{ hoy_inicio_mes }}" required>
+                </label>
+                <label>Fecha fin carga
+                    <input type="date" name="fecha_fin" id="p-fin" value="{{ hoy_fin_mes }}" required>
+                </label>
+                <label>Estado del mes
+                    <select name="estado_periodo" id="p-estado">
+                        <option value="ABIERTO" selected>Habilitado (Abierto)</option>
+                        <option value="EN_CIERRE">En cierre</option>
+                        <option value="CERRADO">Deshabilitado (Cerrado)</option>
+                    </select>
+                </label>
+                <button type="submit" class="btn btn-primary btn-compact period-create-btn">Guardar fecha mensual</button>
+            </form>
+        </div>
+        <div class="admin-table-wrap"><table class="admin-table tiempos-table">
+            <thead>
+                <tr>
+                    <th>Periodo</th>
+                    <th>Rango de fechas</th>
+                    <th class="col-center">Estado</th>
+                    <th class="col-right">Cambiar estado</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for p in periodos %}
                 <tr>
-                    <td>{{ p.anio }}</td><td>{{ p.mes }}</td><td>{{ p.fecha_inicio }}</td><td>{{ p.fecha_fin }}</td>
-                    <td><span class="period-status period-{{ p.estado|lower }}">{{ p.estado }}</span></td>
                     <td>
-                        <form method="POST" class="period-action-form">
-                            {% csrf_token %}
-                            <input type="hidden" name="tipo_form" value="periodo_cierre">
-                            <input type="hidden" name="periodo_id" value="{{ p.id }}">
-                            <select name="estado_periodo">
-                                <option value="ABIERTO" {% if p.estado == 'ABIERTO' %}selected{% endif %}>ABIERTO</option>
-                                <option value="EN_CIERRE" {% if p.estado == 'EN_CIERRE' %}selected{% endif %}>EN_CIERRE</option>
-                                <option value="CERRADO" {% if p.estado == 'CERRADO' %}selected{% endif %}>CERRADO</option>
-                            </select>
-                            <button type="submit" class="btn btn-primary">Salvar</button>
-                        </form>
+                        <div class="period-cell">
+                            <span class="period-chip">{{ p.anio }}</span>
+                            <div>
+                                <strong>Mes {{ p.mes|stringformat:"02d" }}</strong>
+                                <small>Ciclo {{ p.anio }}-{{ p.mes|stringformat:"02d" }}</small>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="period-dates">{{ p.fecha_inicio|date:"d/m/Y" }} <span>→</span> {{ p.fecha_fin|date:"d/m/Y" }}</td>
+                    <td class="col-center">
+                        <span class="period-status period-{{ p.estado|lower }}"><i></i>{% if p.estado == 'EN_CIERRE' %}En cierre{% elif p.estado == 'ABIERTO' %}Abierto{% elif p.estado == 'CERRADO' %}Cerrado{% else %}{{ p.estado }}{% endif %}</span>
+                    </td>
+                    <td class="col-right">
+                        <div class="period-row-actions">
+                            <form method="POST" class="inline-form">
+                                {% csrf_token %}
+                                <input type="hidden" name="tipo_form" value="toggle_periodo">
+                                <input type="hidden" name="periodo_id" value="{{ p.id }}">
+                                {% if p.estado == 'ABIERTO' %}
+                                <button type="submit" class="btn btn-ghost btn-compact">Deshabilitar</button>
+                                {% else %}
+                                <button type="submit" class="btn btn-success btn-compact">Habilitar</button>
+                                {% endif %}
+                            </form>
+                            <form method="POST" class="period-action-form">
+                                {% csrf_token %}
+                                <input type="hidden" name="tipo_form" value="periodo_cierre">
+                                <input type="hidden" name="periodo_id" value="{{ p.id }}">
+                                <select name="estado_periodo" aria-label="Estado del periodo {{ p.anio }}-{{ p.mes }}">
+                                    <option value="ABIERTO" {% if p.estado == 'ABIERTO' %}selected{% endif %}>Abierto</option>
+                                    <option value="EN_CIERRE" {% if p.estado == 'EN_CIERRE' %}selected{% endif %}>En cierre</option>
+                                    <option value="CERRADO" {% if p.estado == 'CERRADO' %}selected{% endif %}>Cerrado</option>
+                                </select>
+                                <button type="submit" class="btn btn-primary btn-compact">Guardar</button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
+                {% empty %}
+                <tr><td colspan="4" class="tiempos-empty">No hay periodos contables registrados.</td></tr>
                 {% endfor %}
             </tbody>
         </table></div>
     </div>
 
-    <div class="card admin-table-card">
+    <div class="card admin-table-card tiempos-card">
         <div class="admin-card-heading">
             <div><p class="admin-eyebrow">EXCEPCIONES</p><h2>Autorización de cargas extemporáneas</h2><p>Revisa las solicitudes que requieren una decisión administrativa.</p></div>
-            <span class="admin-heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>
+            <div class="tiempos-head-meta">
+                <span class="tiempos-count">{{ excepciones|length }} solicitudes</span>
+                <span class="admin-heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg></span>
+            </div>
         </div>
-        <div class="admin-table-wrap"><table class="admin-table">
-            <thead><tr><th>Consumo</th><th>Solicitante</th><th>Justificación</th><th>Estado</th><th>Acción</th></tr></thead>
+        <div class="admin-table-wrap"><table class="admin-table tiempos-table">
+            <thead>
+                <tr>
+                    <th>Consumo</th>
+                    <th>Solicitante</th>
+                    <th>Justificación</th>
+                    <th class="col-center">Estado</th>
+                    <th>Acción / observación</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for e in excepciones %}
                 <tr>
-                    <td>#{{ e.consumo.id }} (${{ e.consumo.valor_total|numero_localizado }})</td>
-                    <td>
-                        <strong>{{ e.usuario_solicitante.nombre_completo }}</strong><br>
-                        <small>Identificación: {{ e.usuario_solicitante.identificacion|default:"-" }}</small><br>
-                        <small>Correo: {{ e.usuario_solicitante.correo|default:"-" }}</small><br>
-                        <small>Teléfono: {{ e.usuario_solicitante.telefono|default:"-" }}</small><br>
-                        <small>Dirección: {{ e.usuario_solicitante.direccion|default:"-" }}</small><br>
-                        <small>Lugar de trabajo: {{ e.usuario_solicitante.lugar_trabajo|default:"-" }}</small><br>
-                        <small>Cargo: {{ e.usuario_solicitante.cargo|default:"-" }}</small><br>
-                        <small>Área: {{ e.usuario_solicitante.area|default:"-" }}</small><br>
-                        <small>Punto de atención: {{ e.usuario_solicitante.punto_atencion|default:"-" }}</small><br>
-                        <small>Rol: {{ e.usuario_solicitante.rol_label }}</small><br>
-                        <small>Estado: {% if e.usuario_solicitante.activo %}Activo{% else %}Inactivo{% endif %}</small>
+                    <td class="exc-consumo-cell">
+                        <span class="exc-id-badge">#{{ e.consumo.id }}</span>
+                        <strong>${{ e.consumo.valor_total|numero_localizado }}</strong>
                     </td>
-                    <td>{{ e.justificacion }}</td>
-                    <td><span class="exception-status exception-{{ e.estado|lower }}">{{ e.estado }}</span></td>
+                    <td>
+                        <div class="exc-user">
+                            <span class="user-avatar">{{ e.usuario_solicitante.iniciales }}</span>
+                            <div class="exc-user-meta">
+                                <strong>{{ e.usuario_solicitante.nombre_completo }}</strong>
+                                <small>CC {{ e.usuario_solicitante.identificacion|default:"-" }} · {{ e.usuario_solicitante.correo|default:"-" }}</small>
+                                <details class="exc-user-details">
+                                    <summary>Ver ficha</summary>
+                                    <div class="exc-user-grid">
+                                        <span><b>Teléfono:</b> {{ e.usuario_solicitante.telefono|default:"-" }}</span>
+                                        <span><b>Rol:</b> {{ e.usuario_solicitante.rol_label }}</span>
+                                        <span><b>Cargo:</b> {{ e.usuario_solicitante.cargo|default:"-" }}</span>
+                                        <span><b>Área:</b> {{ e.usuario_solicitante.area|default:"-" }}</span>
+                                        <span><b>Punto atención:</b> {{ e.usuario_solicitante.punto_atencion|default:"-" }}</span>
+                                        <span><b>Lugar trabajo:</b> {{ e.usuario_solicitante.lugar_trabajo|default:"-" }}</span>
+                                        <span><b>Dirección:</b> {{ e.usuario_solicitante.direccion|default:"-" }}</span>
+                                        <span><b>Estado:</b> {% if e.usuario_solicitante.activo %}Activo{% else %}Inactivo{% endif %}</span>
+                                    </div>
+                                </details>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="exc-just-cell">{{ e.justificacion }}</td>
+                    <td class="col-center">
+                        <span class="exception-status exception-{{ e.estado|lower }}"><i></i>{% if e.estado == 'PENDIENTE' %}Pendiente{% elif e.estado == 'APROBADA' %}Aprobada{% elif e.estado == 'DENEGADA' %}Denegada{% else %}{{ e.estado }}{% endif %}</span>
+                    </td>
                     <td>
                         {% if e.estado == 'PENDIENTE' %}
                         <form method="POST" class="exception-action-form">
                             {% csrf_token %}
                             <input type="hidden" name="tipo_form" value="resolver_excepcion">
                             <input type="hidden" name="excepcion_id" value="{{ e.id }}">
-                            <input type="text" name="observacion_admin" placeholder="Observación">
-                            <button type="submit" name="decision" value="APROBADA" class="btn btn-success">Aprobar</button>
-                            <button type="submit" name="decision" value="DENEGADA" class="btn btn-danger">Denegar</button>
+                            <input type="text" name="observacion_admin" placeholder="Escribe una observación…">
+                            <div class="exc-btn-group">
+                                <button type="submit" name="decision" value="APROBADA" class="btn btn-success btn-compact">Aprobar</button>
+                                <button type="submit" name="decision" value="DENEGADA" class="btn btn-danger btn-compact">Denegar</button>
+                            </div>
                         </form>
-                        {% else %}{{ e.observacion_admin|default:"-" }}{% endif %}
+                        {% else %}
+                        <span class="exc-obs-resolved">{{ e.observacion_admin|default:"Sin observación." }}</span>
+                        {% endif %}
                     </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="5">No hay solicitudes extemporáneas registradas.</td></tr>
+                <tr><td colspan="5" class="tiempos-empty">No hay solicitudes extemporáneas registradas.</td></tr>
                 {% endfor %}
             </tbody>
         </table></div>
@@ -288,5 +383,20 @@
     if (secRep && (secRep.dataset.desde || secRep.dataset.hasta || (secRep.dataset.tipo && secRep.dataset.tipo !== 'todos'))) {
         mostrarSeccion('sec-reportes', null);
     }
+    const pAnio = document.getElementById('p-anio');
+    const pMes = document.getElementById('p-mes');
+    const pInicio = document.getElementById('p-inicio');
+    const pFin = document.getElementById('p-fin');
+    const sincronizarRangoPeriodo = () => {
+        const y = parseInt(pAnio?.value, 10);
+        const m = parseInt(pMes?.value, 10);
+        if (!y || !m || y < 2000 || y > 2100 || m < 1 || m > 12) return;
+        const mm = String(m).padStart(2, '0');
+        const ultimo = new Date(y, m, 0).getDate();
+        if (pInicio) pInicio.value = `${y}-${mm}-01`;
+        if (pFin) pFin.value = `${y}-${mm}-${String(ultimo).padStart(2, '0')}`;
+    };
+    pAnio?.addEventListener('change', sincronizarRangoPeriodo);
+    pMes?.addEventListener('change', sincronizarRangoPeriodo);
 </script>
 {% endblock %}

@@ -216,6 +216,49 @@ class LogAuditoria(models.Model):
         db_table = 'log_auditoria'
 
 
+class AnticipoDeposito(models.Model):
+    """Aviso de depósito o anticipo registrado por admin/asistente para un funcionario."""
+    ESTADOS = [('ACTIVO', 'Activo'), ('ANULADO', 'Anulado')]
+
+    usuario = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING, related_name='anticipos_recibidos')
+    registrado_por = models.ForeignKey(Usuario, on_delete=models.DO_NOTHING, related_name='anticipos_registrados')
+    periodo = models.ForeignKey(PeriodoContable, on_delete=models.DO_NOTHING, related_name='anticipos')
+
+    fecha_deposito = models.DateField()
+    monto = models.DecimalField(max_digits=15, decimal_places=2)
+    referencia = models.CharField(max_length=150, null=True, blank=True)
+    observacion = models.TextField(null=True, blank=True)
+
+    nombre_archivo = models.CharField(max_length=255)
+    extension = models.CharField(max_length=10)
+    ruta_archivo = models.CharField(max_length=500)
+    tamano_bytes = models.BigIntegerField()
+
+    estado = models.CharField(max_length=20, choices=ESTADOS, default='ACTIVO')
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    anulado_por = models.ForeignKey(
+        Usuario, on_delete=models.DO_NOTHING, null=True, blank=True, related_name='anticipos_anulados'
+    )
+    fecha_anulacion = models.DateTimeField(null=True, blank=True)
+    motivo_anulacion = models.TextField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = 'anticipos_depositos'
+
+    @property
+    def url_comprobante(self):
+        return reverse('ver_comprobante_anticipo', args=[self.pk])
+
+    @property
+    def estado_css(self):
+        return 'aprobado' if self.estado == 'ACTIVO' else 'rechazado'
+
+    @property
+    def estado_label(self):
+        return 'Activo' if self.estado == 'ACTIVO' else 'Anulado'
+
+
 # ---- NUEVO: parámetros editables desde "Administración de tiempos" (requiere crear la tabla, ver SQL) ----
 class Configuracion(models.Model):
     clave = models.CharField(max_length=50, unique=True)

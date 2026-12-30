@@ -1,0 +1,462 @@
+{% extends 'contabilidad/base_layout.html' %}
+{% load static %}
+{% load numeric_formats %}
+{% block title %}Anticipos y depósitos{% endblock %}
+
+{% block extra_css %}
+<style>
+.anticipos-page{max-width:1180px;margin:0 auto;padding-bottom:30px}
+.anticipos-balance-preview{margin:14px 0 4px;padding:14px 16px;border:1px solid #BFE6F7;border-radius:12px;background:#F3FAFE}
+.anticipos-balance-preview[hidden]{display:none}
+.anticipos-balance-title{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#11587A;margin-bottom:10px}
+.anticipos-balance-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.anticipos-balance-item{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+.anticipos-balance-item span{display:block;font-size:11px;color:var(--muted)}
+.anticipos-balance-item strong{display:block;margin-top:3px;font-family:var(--f-head);font-size:16px;color:var(--navy)}
+.anticipos-balance-item.total{background:#E6F6FD;border-color:#78CEEE}
+.anticipos-balance-item.total strong{color:#0B6488}
+.anticipos-balance-note{margin:8px 0 0;font-size:11px;color:#11587A}
+.anticipos-filters{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;gap:10px;align-items:end;margin-bottom:14px}
+.anticipos-filters label{display:grid;gap:4px;font-size:11px;font-weight:700;color:var(--navy)}
+.anticipos-filters input,.anticipos-filters select{padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font:inherit}
+.anticipo-comprobante-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.comprobante-preview-frame{width:100%;height:70vh;border:1px solid var(--line);border-radius:8px;background:#eef2f7}
+.comprobante-preview-img{max-width:100%;max-height:70vh;display:block;margin:0 auto;border-radius:8px}
+@media(max-width:900px){.anticipos-balance-grid{grid-template-columns:repeat(2,1fr)}.anticipos-filters{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.anticipos-balance-grid,.anticipos-filters{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="anticipos-page">
+  <div class="assistant-dashboard-head" style="border-radius:20px;margin:0 0 22px!important">
+    <div>
+      <p class="assistant-eyebrow">GESTIÓN DE ANTICIPOS</p>
+      <h1>Avisos de depósito</h1>
+      <p>Registra los anticipos depositados a los funcionarios y adjunta el comprobante para que se refleje automáticamente en su vista de legalizaciones.</p>
+    </div>
+    <span class="assistant-live-status"><i></i> {{ usuario.rol_label }}</span>
+  </div>
+
+  <div class="assistant-summary assistant-dashboard-kpis">
+    <div class="assistant-summary-card assistant-summary-total">
+      <span>Depositado este mes</span>
+      <strong style="font-size:23px">${{ total_depositado_mes|numero_localizado }}</strong>
+      <small>Anticipos activos del mes</small>
+    </div>
+    <div class="assistant-summary-card assistant-summary-approved">
+      <span>Depósitos registrados</span>
+      <strong>{{ cantidad_depositos_mes }}</strong>
+      <small>En el mes actual</small>
+    </div>
+    <div class="assistant-summary-card assistant-summary-pending">
+      <span>Con saldo disponible</span>
+      <strong>{{ funcionarios_con_saldo }}</strong>
+      <small>Funcionarios activos</small>
+    </div>
+    <div class="assistant-summary-card">
+      <span>Saldo por legalizar</span>
+      <strong style="font-size:23px">${{ saldo_total_por_legalizar|numero_localizado }}</strong>
+      <small>Acumulado actual</small>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:22px;border-radius:18px;padding:22px;box-shadow:0 10px 26px rgba(27,43,94,.07)">
+    <div class="assistant-card-title" style="border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px">
+      <div>
+        <p class="assistant-eyebrow" style="color:var(--sky)!important">NUEVO AVISO</p>
+        <h3>Depositar dinero y cargar comprobante</h3>
+        <small>El funcionario recibirá una notificación y verá el saldo reflejado en <b>/campo/</b>.</small>
+      </div>
+    </div>
+
+    <form id="form-anticipo" method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="accion" value="depositar">
+
+      <p class="sub-sky form-subtitle">Comprobante del depósito *</p>
+      <div style="margin-bottom:16px">
+        <div class="dropzone" id="dz-anticipo" tabindex="0" role="button" aria-label="Adjuntar o arrastrar comprobante">
+          <svg class="icon" style="width:36px;height:36px;color:var(--slate)"><use href="#i-clip"/></svg>
+          <b>Arrastra y suelta el comprobante aquí</b>
+          <small>PDF, JPG, PNG, WEBP, Excel/CSV, XML · máx. 10 MB</small>
+          <input id="anticipo-archivo" type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.xls,.csv,.xml,image/*" required>
+          <div class="dz-actions">
+            <button type="button" class="btn btn-sky" id="btn-sel-anticipo">Seleccionar archivo</button>
+            <button type="button" class="btn btn-outline" id="btn-cam-anticipo">Usar cámara</button>
+          </div>
+        </div>
+
+        <input type="file" id="cam-movil-anticipo" accept="image/*" capture="environment" hidden>
+
+        <div class="camera-panel" id="panel-cam-anticipo" hidden>
+          <div class="camera-stage">
+            <video id="video-cam-anticipo" autoplay playsinline muted></video>
+            <canvas id="canvas-cam-anticipo" hidden></canvas>
+          </div>
+          <div class="camera-controls">
+            <button type="button" class="btn btn-ghost" id="btn-cancel-cam-anticipo">Cancelar</button>
+            <button type="button" class="btn btn-green" id="btn-snap-cam-anticipo">Capturar comprobante</button>
+          </div>
+        </div>
+
+        <div class="dz-file" id="dz-file-anticipo"></div>
+      </div>
+
+      <p class="sub-sky form-subtitle">Datos del depósito</p>
+      <div class="form-grid">
+        <div class="field">
+          <label for="a-usuario">Funcionario destinatario *</label>
+          <select id="a-usuario" name="usuario_id" required>
+            <option value="">Selecciona un funcionario…</option>
+            {% for f in funcionarios %}
+              <option value="{{ f.id }}" {% if datos_previos.usuario_id == f.id|stringformat:"s" %}selected{% endif %}>
+                {{ f.nombre_completo }} · {{ f.identificacion }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="a-fecha">Fecha del depósito *</label>
+          <input id="a-fecha" name="fecha_deposito" type="date" max="{{ fecha_hoy }}" value="{{ datos_previos.fecha_deposito|default:fecha_hoy }}" required>
+        </div>
+        <div class="field">
+          <label for="a-monto">Monto depositado (COP) *</label>
+          <input id="a-monto" name="monto" type="text" inputmode="decimal" placeholder="Ej: 500000 o 500.000,00" value="{{ datos_previos.monto }}" required>
+        </div>
+        <div class="field">
+          <label for="a-ref">Referencia / concepto del aviso</label>
+          <input id="a-ref" name="referencia" maxlength="150" placeholder="Ej: Anticipo viáticos diciembre · Transf. #1234" value="{{ datos_previos.referencia }}">
+        </div>
+        <div class="field full">
+          <label for="a-obs">Mensaje o aviso para el funcionario</label>
+          <textarea id="a-obs" name="observacion" placeholder="Indica cualquier detalle importante sobre el depósito…">{{ datos_previos.observacion }}</textarea>
+        </div>
+      </div>
+
+      <div class="anticipos-balance-preview" id="preview-balance-funcionario" hidden>
+        <div class="anticipos-balance-title">Estado actual del anticipo · <span id="pb-nombre"></span></div>
+        <div class="anticipos-balance-grid">
+          <div class="anticipos-balance-item">
+            <span>Saldo en efectivo mes anterior</span>
+            <strong id="pb-saldo-anterior">$0,00</strong>
+          </div>
+          <div class="anticipos-balance-item">
+            <span>Anticipos depositados este mes</span>
+            <strong id="pb-anticipos-mes">$0,00</strong>
+          </div>
+          <div class="anticipos-balance-item total">
+            <span>Total anticipo recibido actual</span>
+            <strong id="pb-total-actual">$0,00</strong>
+          </div>
+          <div class="anticipos-balance-item">
+            <span>Disponible actual (menos consumos)</span>
+            <strong id="pb-disponible">$0,00</strong>
+          </div>
+        </div>
+        <p class="anticipos-balance-note" id="pb-nota"></p>
+      </div>
+
+      <div class="actions-row" style="margin-top:18px">
+        <button type="submit" class="btn btn-navy" style="padding:12px 22px">Registrar depósito y notificar funcionario</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card assistant-table-card" style="border-radius:18px">
+    <div class="assistant-card-title assistant-table-title">
+      <div>
+        <h3>Historial de anticipos registrados</h3>
+        <small>Consulta, previsualiza el comprobante o anula un depósito si hubo un error.</small>
+      </div>
+      <span class="assistant-record-count">{{ anticipos|length }} registros</span>
+    </div>
+
+    <div style="padding:16px 18px 0">
+      <form method="get" class="anticipos-filters">
+        <label>Funcionario
+          <select name="usuario">
+            <option value="">Todos</option>
+            {% for f in todos_funcionarios %}
+              <option value="{{ f.id }}" {% if usuario_filtro == f.id|stringformat:"s" %}selected{% endif %}>{{ f.nombre_completo }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Mes
+          <input type="month" name="mes" value="{{ mes_filtro }}">
+        </label>
+        <label>Estado
+          <select name="estado">
+            <option value="">Todos</option>
+            <option value="ACTIVO" {% if estado_filtro == 'ACTIVO' %}selected{% endif %}>Activo</option>
+            <option value="ANULADO" {% if estado_filtro == 'ANULADO' %}selected{% endif %}>Anulado</option>
+          </select>
+        </label>
+        <div style="display:flex;gap:8px">
+          <button type="submit" class="btn btn-sky">Filtrar</button>
+          <a href="{% url 'gestion_anticipos' %}" class="btn btn-ghost">Limpiar</a>
+        </div>
+      </form>
+    </div>
+
+    <div class="table-wrap">
+      <table class="table assistant-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Fecha</th>
+            <th>Funcionario</th>
+            <th>Registrado por</th>
+            <th>Referencia / aviso</th>
+            <th class="num">Monto</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in anticipos %}
+          <tr>
+            <td>#{{ a.id }}</td>
+            <td>{{ a.fecha_deposito|date:"d/m/Y" }}</td>
+            <td><strong>{{ a.usuario.nombre_completo }}</strong><small style="display:block">{{ a.usuario.identificacion }}</small></td>
+            <td>{{ a.registrado_por.nombre_completo }}<small style="display:block">{{ a.registrado_por.rol_label }}</small></td>
+            <td>
+              {{ a.referencia|default:"Depósito de anticipo" }}
+              {% if a.observacion %}<small style="display:block">{{ a.observacion|truncatechars:70 }}</small>{% endif %}
+              {% if a.estado == 'ANULADO' and a.motivo_anulacion %}<span class="motivo-inline">Anulado: {{ a.motivo_anulacion }}</span>{% endif %}
+            </td>
+            <td class="num"><strong>${{ a.monto|numero_localizado }}</strong></td>
+            <td><span class="badge badge--{{ a.estado_css }}">{{ a.estado_label }}</span></td>
+            <td>
+              <div class="anticipo-comprobante-actions">
+                <button type="button" class="btn btn-sky" style="padding:5px 10px"
+                  data-preview-comprobante
+                  data-url="{{ a.url_comprobante }}"
+                  data-nombre="{{ a.nombre_archivo }}"
+                  data-ext="{{ a.extension|lower }}"
+                  data-titulo="Comprobante anticipo #{{ a.id }} · {{ a.usuario.nombre_completo }}">
+                  Ver comprobante
+                </button>
+                {% if a.estado == 'ACTIVO' %}
+                <button type="button" class="btn btn-red" style="padding:5px 10px"
+                  data-anular-anticipo
+                  data-id="{{ a.id }}"
+                  data-resumen="#{{ a.id }} · {{ a.usuario.nombre_completo }} (${{ a.monto|numero_localizado }})">
+                  Anular
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px">No hay depósitos registrados con los filtros seleccionados.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+<div class="modal" id="modal-comprobante-anticipo" role="dialog" aria-modal="true" aria-labelledby="t-comp-ant">
+  <div class="modal-box" style="width:min(880px,96vw)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+      <h3 id="t-comp-ant">Comprobante</h3>
+      <div style="display:flex;gap:8px">
+        <a id="comp-open-new" href="#" target="_blank" rel="noopener" class="btn btn-outline">Abrir en pestaña</a>
+        <button type="button" class="btn btn-ghost" data-modal-close>Cerrar</button>
+      </div>
+    </div>
+    <div id="comp-preview-body" style="text-align:center"></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-anular-anticipo" role="dialog" aria-modal="true" aria-labelledby="t-anular-ant">
+  <div class="modal-box">
+    <h3 id="t-anular-ant">Anular depósito de anticipo</h3>
+    <p class="sub" id="anular-resumen"></p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="accion" value="anular">
+      <input type="hidden" name="anticipo_id" id="anular-anticipo-id">
+      <div class="field">
+        <label for="anular-motivo">Motivo de la anulación *</label>
+        <textarea id="anular-motivo" name="motivo_anulacion" required placeholder="Explica por qué se anula este aviso de depósito…"></textarea>
+      </div>
+      <div class="actions-row">
+        <button type="button" class="btn btn-ghost" data-modal-close>Cancelar</button>
+        <button type="submit" class="btn btn-red">Confirmar anulación</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const U = window.UTIPEC;
+  const resumenes = JSON.parse('{{ resumenes_json|escapejs }}');
+  const selUsuario = document.getElementById('a-usuario');
+  const preview = document.getElementById('preview-balance-funcionario');
+
+  function actualizarPreviewSaldo() {
+    const data = resumenes[selUsuario?.value];
+    if (!data) { preview.hidden = true; return; }
+    document.getElementById('pb-nombre').textContent = data.nombre;
+    document.getElementById('pb-saldo-anterior').textContent = '$' + data.saldo_anterior;
+    document.getElementById('pb-anticipos-mes').textContent = '$' + data.anticipos_mes;
+    document.getElementById('pb-total-actual').textContent = '$' + data.total_anticipo;
+    document.getElementById('pb-disponible').textContent = '$' + data.disponible;
+    document.getElementById('pb-nota').textContent =
+      `Meses anteriores: depósitos $${data.depositos_anteriores} − consumos $${data.consumos_anteriores} = saldo anterior $${data.saldo_anterior}. Consumos del mes actual: $${data.consumos_mes}.`;
+    preview.hidden = false;
+  }
+  selUsuario?.addEventListener('change', actualizarPreviewSaldo);
+  actualizarPreviewSaldo();
+
+  /* Dropzone + cámara igual al flujo de funcionario */
+  const EXT = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'xlsx', 'xls', 'csv', 'xml'];
+  const MAX_MB = 10;
+  const dz = document.getElementById('dz-anticipo');
+  const input = document.getElementById('anticipo-archivo');
+  const label = document.getElementById('dz-file-anticipo');
+  const btnSel = document.getElementById('btn-sel-anticipo');
+
+  function validarArchivo(file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (!EXT.includes(ext)) {
+      U.toast('Formato no permitido. Usa PDF, imágenes, Excel, CSV o XML.', 'error');
+      return false;
+    }
+    if (file.size > MAX_MB * 1048576 || file.size === 0) {
+      U.toast('El archivo debe pesar entre 1 byte y ' + MAX_MB + ' MB.', 'error');
+      return false;
+    }
+    return true;
+  }
+  function pintarArchivo() {
+    const f = input.files[0];
+    label.style.display = f ? 'block' : 'none';
+    label.textContent = f ? '📎 ' + f.name + ' (' + (f.size / 1048576).toFixed(2) + ' MB)' : '';
+  }
+  function asignarArchivo(file) {
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+      pintarArchivo();
+      return true;
+    } catch (_) {
+      U.toast('No fue posible adjuntar la foto. Selecciona el archivo manualmente.', 'error');
+      return false;
+    }
+  }
+
+  btnSel?.addEventListener('click', e => { e.stopPropagation(); input.click(); });
+  dz?.addEventListener('click', () => input.click());
+  dz?.addEventListener('keydown', e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), input.click()));
+  input?.addEventListener('click', e => e.stopPropagation());
+  input?.addEventListener('change', () => {
+    if (input.files[0] && !validarArchivo(input.files[0])) input.value = '';
+    pintarArchivo();
+  });
+  ['dragover', 'dragenter'].forEach(ev => dz?.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(ev => dz?.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+  dz?.addEventListener('drop', e => {
+    const f = e.dataTransfer.files[0];
+    if (f && validarArchivo(f)) asignarArchivo(f);
+  });
+
+  /* Cámara */
+  const btnCam = document.getElementById('btn-cam-anticipo');
+  const panelCam = document.getElementById('panel-cam-anticipo');
+  const videoCam = document.getElementById('video-cam-anticipo');
+  const canvasCam = document.getElementById('canvas-cam-anticipo');
+  const btnSnap = document.getElementById('btn-snap-cam-anticipo');
+  const btnCancel = document.getElementById('btn-cancel-cam-anticipo');
+  const camMovil = document.getElementById('cam-movil-anticipo');
+  let stream = null;
+  function stopCam() {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (videoCam) videoCam.srcObject = null;
+    if (panelCam) panelCam.hidden = true;
+  }
+  btnCam?.addEventListener('click', async e => {
+    e.stopPropagation();
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext)) {
+      camMovil?.click(); return;
+    }
+    try {
+      stopCam();
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      videoCam.srcObject = stream;
+      panelCam.hidden = false;
+      panelCam.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (_) { camMovil?.click(); }
+  });
+  btnCancel?.addEventListener('click', stopCam);
+  btnSnap?.addEventListener('click', () => {
+    if (!stream) return;
+    canvasCam.width = videoCam.videoWidth || 1280;
+    canvasCam.height = videoCam.videoHeight || 720;
+    canvasCam.getContext('2d').drawImage(videoCam, 0, 0, canvasCam.width, canvasCam.height);
+    canvasCam.toBlob(blob => {
+      if (!blob) return U.toast('No se pudo capturar la imagen.', 'error');
+      const file = new File([blob], 'comprobante_camara_' + Date.now() + '.jpg', { type: 'image/jpeg' });
+      if (validarArchivo(file) && asignarArchivo(file)) U.toast('Comprobante capturado.');
+      stopCam();
+    }, 'image/jpeg', 0.9);
+  });
+  camMovil?.addEventListener('change', () => {
+    const f = camMovil.files[0];
+    if (f && validarArchivo(f) && asignarArchivo(f)) U.toast('Comprobante adjuntado.');
+    camMovil.value = '';
+  });
+  window.addEventListener('beforeunload', stopCam);
+
+  document.getElementById('form-anticipo')?.addEventListener('submit', e => {
+    if (!input.files[0]) {
+      e.preventDefault();
+      U.toast('Adjunta o captura el comprobante del depósito.', 'error');
+    }
+  });
+
+  /* Vista previa de comprobante */
+  document.querySelectorAll('[data-preview-comprobante]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const { url, ext, titulo, nombre } = btn.dataset;
+      document.getElementById('t-comp-ant').textContent = titulo || 'Comprobante';
+      document.getElementById('comp-open-new').href = url;
+      const body = document.getElementById('comp-preview-body');
+      body.replaceChildren();
+      if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+        const img = document.createElement('img');
+        img.src = url; img.alt = nombre; img.className = 'comprobante-preview-img';
+        body.appendChild(img);
+      } else if (ext === 'pdf') {
+        const iframe = document.createElement('iframe');
+        iframe.src = url; iframe.title = nombre; iframe.className = 'comprobante-preview-frame';
+        body.appendChild(iframe);
+      } else {
+        const p = document.createElement('p');
+        p.textContent = `Archivo adjunto: ${nombre}. Haz clic en "Abrir en pestaña" para descargarlo o visualizarlo.`;
+        body.appendChild(p);
+      }
+      U.openModal('modal-comprobante-anticipo');
+    });
+  });
+
+  /* Modal anular */
+  document.querySelectorAll('[data-anular-anticipo]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.getElementById('anular-anticipo-id').value = btn.dataset.id;
+      document.getElementById('anular-resumen').textContent = btn.dataset.resumen;
+      document.getElementById('anular-motivo').value = '';
+      U.openModal('modal-anular-anticipo');
+    });
+  });
+})();
+</script>
+{% endblock %}

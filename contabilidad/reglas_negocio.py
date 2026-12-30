@@ -1,9 +1,15 @@
 from datetime import date
 import calendar
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
 import holidays
-from .models import PeriodoContable, ConceptoGasto
+from django.db.models import Sum
+from .models import PeriodoContable, ConceptoGasto, Consumo, AnticipoDeposito
+from .motor_impuestos import (
+    TARIFAS_IMPUESTOS,
+    TIPOS_RETENCION,
+    calcular_impuestos_legalizacion,
+)
 from .numeros import parse_decimal
 
 FESTIVOS_CO = holidays.Colombia()
@@ -21,84 +27,6 @@ def asegurar_conceptos_gasto_estandar():
             cuenta_helisa=cuenta,
             defaults={'nombre': nombre, 'activo': True},
         )
-
-TARIFAS_IMPUESTOS = {
-    'IVA': {Decimal('0'), Decimal('5'), Decimal('19')},
-    'IMPOCONSUMO': {Decimal('4'), Decimal('8'), Decimal('16')},
-    'RETEFUENTE': {Decimal('0.5'), Decimal('1'), Decimal('1.5'), Decimal('2'), Decimal('2.5'), Decimal('3.5'), Decimal('4')},
-    'RETEICA': set(),  # tarifa municipal personalizada, en porcentaje
-    'RETEIVA': {Decimal('15')},
-}
-TIPOS_RETENCION = {'RETEFUENTE', 'RETEICA', 'RETEIVA'}
-
-
-def calcular_impuestos_legalizacion(subtotal, filas_json, total_documento=None):
-    """Valida filas no confiables y devuelve importes recalculados con Decimal."""
-    try:
-        filas = json.loads(filas_json or '[]')
-    except (TypeError, json.JSONDecodeError) as exc:
-        raise ValueError('El detalle de impuestos no tiene un formato válido.') from exc
-    if not isinstance(filas, list) or len(filas) > 30:
-        raise ValueError('El detalle debe contener máximo 30 impuestos.')
-    try:
-        subtotal = parse_decimal(subtotal).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    except Exception as exc:
-        raise ValueError('El subtotal no es un valor numérico válido.') from exc
-    resultado = []
-    tarifas_validadas = []
-    for fila in filas:
-        if not isinstance(fila, dict):
-            raise ValueError('Cada impuesto debe ser un objeto válido.')
-        tipo = str(fila.get('tipo', '')).upper()
-        if tipo not in TARIFAS_IMPUESTOS:
-            raise ValueError('Tipo de impuesto no permitido.')
-        try:
-            tarifa_raw = str(fila.get('tarifa', '')).strip()
-            # Una tarifa no lleva separador de miles; tanto 0,966 como 0.966
-            # deben interpretarse como porcentaje decimal, no como 966.
-            if ',' in tarifa_raw and '.' not in tarifa_raw:
-                tarifa_raw = tarifa_raw.replace(',', '.')
-            tarifa = Decimal(tarifa_raw)
-        except Exception as exc:
-            raise ValueError('Tarifa inválida.') from exc
-        if (not tarifa.is_finite() or tarifa < 0 or tarifa > 100
-                or tarifa != tarifa.quantize(Decimal('0.0001'))):
-            raise ValueError('La tarifa debe estar entre 0 y 100%.')
-        if tipo == 'RETEICA':
-            if tarifa == 0:
-                raise ValueError('ReteICA requiere una tarifa municipal mayor que cero.')
-        elif tarifa not in TARIFAS_IMPUESTOS[tipo]:
-            raise ValueError(f'Tarifa no permitida para {tipo}.')
-        base_tipo = 'iva' if tipo == 'RETEIVA' else 'subtotal'
-        base_enviada = fila.get('base', base_tipo)
-        if base_enviada != base_tipo:
-            raise ValueError(f'La base de {tipo} debe ser {base_tipo}.')
-        tarifas_validadas.append((tipo, tarifa, base_tipo))
-    total_iva = sum(
-        ((subtotal * tarifa / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-         for tipo, tarifa, _ in tarifas_validadas if tipo == 'IVA'),
-        Decimal('0.00'),
-    )
-    for tipo, tarifa, base_tipo in tarifas_validadas:
-        base = total_iva if base_tipo == 'iva' else subtotal
-        signo = -1 if tipo in TIPOS_RETENCION else 1
-        valor = (base * tarifa / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        resultado.append({'tipo': tipo, 'base': base, 'tarifa': tarifa, 'signo': signo, 'valor': valor})
-    impuestos = sum((r['valor'] for r in resultado if r['signo'] > 0), Decimal('0.00'))
-    retenciones = sum((r['valor'] for r in resultado if r['signo'] < 0), Decimal('0.00'))
-    total_factura = subtotal + impuestos
-    if total_documento not in (None, ''):
-        try:
-            total_leido = parse_decimal(total_documento).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        except (InvalidOperation, TypeError, ValueError):
-            total_leido = None
-        # Algunas facturas muestran impuestos con centavos, pero redondean el total al peso.
-        if total_leido is not None and abs(total_leido - total_factura) <= Decimal('1.00'):
-            total_factura = total_leido
-    return resultado, {'subtotal': subtotal, 'impuestos': impuestos,
-                       'total_factura': total_factura, 'retenciones': retenciones,
-                       'neto': total_factura - retenciones}
-
 
 def calcular_tasa_aprobacion(total_cargas: int, cargas_aprobadas: int) -> int:
     """Calcula el porcentaje de cargas aprobadas para el tablero operativo."""
@@ -127,6 +55,31 @@ def validar_reglas_carga(fecha_emision: date, fecha_actual: date = None) -> dict
     if fecha_emision.year != fecha_actual.year or fecha_emision.month != fecha_actual.month:
         return {"valido": False, "requiere_excepcion": True, "mensaje": "RN02: Factura fuera del periodo mensual activo. Solicite carga extemporánea."}
 
+    # Validación de ventana mensual configurada por el administrador en Periodos contables.
+    try:
+        periodo_cfg = PeriodoContable.objects.filter(
+            anio=fecha_emision.year, mes=fecha_emision.month
+        ).first()
+    except Exception:
+        periodo_cfg = None
+    if periodo_cfg is not None:
+        if periodo_cfg.estado != 'ABIERTO':
+            return {
+                "valido": False,
+                "requiere_excepcion": True,
+                "mensaje": f"El mes {periodo_cfg.anio}-{periodo_cfg.mes:02d} ({periodo_cfg.estado}) no está habilitado para carga regular. Solicite carga extemporánea.",
+            }
+        if not (periodo_cfg.fecha_inicio <= fecha_actual <= periodo_cfg.fecha_fin):
+            return {
+                "valido": False,
+                "requiere_excepcion": True,
+                "mensaje": (
+                    f"Fuera de la fecha de carga habilitada para {periodo_cfg.anio}-{periodo_cfg.mes:02d} "
+                    f"({periodo_cfg.fecha_inicio.strftime('%d/%m/%Y')} – {periodo_cfg.fecha_fin.strftime('%d/%m/%Y')}). "
+                    "Solicite carga extemporánea."
+                ),
+            }
+
     return {"valido": True, "requiere_excepcion": False, "mensaje": "OK"}
 
 def obtener_o_crear_periodo(fecha_emision: date):
@@ -140,3 +93,63 @@ def obtener_o_crear_periodo(fecha_emision: date):
         }
     )
     return periodo
+
+
+def calcular_resumen_anticipo(usuario, fecha_referencia: date = None) -> dict:
+    """Calcula el saldo en efectivo del mes anterior y el total de anticipo recibido.
+
+    - saldo_efectivo_anterior: depósitos activos en meses anteriores menos
+      consumos no rechazados de meses anteriores (mínimo $0,00).
+    - anticipos_mes_actual: depósitos activos registrados en el mes de referencia.
+    - total_anticipo_recibido: anticipos_mes_actual + saldo_efectivo_anterior.
+    - consumos_mes_actual: consumos no rechazados con fecha en el mes de referencia.
+    - saldo_disponible_actual: total_anticipo_recibido - consumos_mes_actual.
+    """
+    if fecha_referencia is None:
+        fecha_referencia = date.today()
+    inicio_mes = date(fecha_referencia.year, fecha_referencia.month, 1)
+    ultimo_dia = calendar.monthrange(fecha_referencia.year, fecha_referencia.month)[1]
+    fin_mes = date(fecha_referencia.year, fecha_referencia.month, ultimo_dia)
+
+    dep_anteriores = (
+        AnticipoDeposito.objects.filter(
+            usuario=usuario, estado='ACTIVO', fecha_deposito__lt=inicio_mes
+        ).aggregate(total=Sum('monto'))['total'] or Decimal('0.00')
+    )
+    cons_anteriores = (
+        Consumo.objects.filter(
+            usuario=usuario, fecha_emision__lt=inicio_mes
+        ).exclude(estado='RECHAZADO').aggregate(total=Sum('valor_total'))['total'] or Decimal('0.00')
+    )
+    saldo_anterior = max(Decimal('0.00'), dep_anteriores - cons_anteriores)
+
+    anticipos_mes_qs = (
+        AnticipoDeposito.objects.filter(
+            usuario=usuario,
+            estado='ACTIVO',
+            fecha_deposito__gte=inicio_mes,
+            fecha_deposito__lte=fin_mes,
+        ).select_related('registrado_por').order_by('-fecha_deposito', '-id')
+    )
+    anticipos_mes_actual = anticipos_mes_qs.aggregate(total=Sum('monto'))['total'] or Decimal('0.00')
+    total_anticipo_recibido = saldo_anterior + anticipos_mes_actual
+
+    cons_mes_actual = (
+        Consumo.objects.filter(
+            usuario=usuario, fecha_emision__gte=inicio_mes, fecha_emision__lte=fin_mes
+        ).exclude(estado='RECHAZADO').aggregate(total=Sum('valor_total'))['total'] or Decimal('0.00')
+    )
+    saldo_disponible = total_anticipo_recibido - cons_mes_actual
+
+    return {
+        'inicio_mes': inicio_mes,
+        'fin_mes': fin_mes,
+        'depositos_anteriores': dep_anteriores.quantize(Decimal('0.01')),
+        'consumos_anteriores': cons_anteriores.quantize(Decimal('0.01')),
+        'saldo_efectivo_anterior': saldo_anterior.quantize(Decimal('0.01')),
+        'anticipos_mes_actual': anticipos_mes_actual.quantize(Decimal('0.01')),
+        'total_anticipo_recibido': total_anticipo_recibido.quantize(Decimal('0.01')),
+        'consumos_mes_actual': cons_mes_actual.quantize(Decimal('0.01')),
+        'saldo_disponible_actual': saldo_disponible.quantize(Decimal('0.01')),
+        'anticipos_mes': list(anticipos_mes_qs),
+    }

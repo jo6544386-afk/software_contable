@@ -1,43 +1,58 @@
-"""Extraccion unificada de datos de facturas sin crear archivos temporales."""
+"""Extracción unificada de datos de facturas sin crear archivos temporales.
+
+Estrategia híbrida para PDF:
+1. Intenta extracción de texto nativo con PyMuPDF (`pymupdf`).
+2. Si el PDF es escaneado o tiene poco texto, renderiza páginas y ejecuta
+   Tesseract OCR (`spa+eng`, preprocesado con escala, autocontraste, deskew).
+3. Delega el parsing estructurado, filtros anti-footer DIAN y conciliación
+   matemática a `contabilidad.parser_dian.analizar_factura_dian`.
+"""
+
+from __future__ import annotations
 
 import io
 import os
 import re
-import unicodedata
+import shutil
 import zipfile
-from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 from django.conf import settings
 
-from .numeros import parse_decimal
+from .parser_dian import (
+    analizar_factura_dian,
+    normalizar_etiqueta,
+    normalizar_importe,
+)
 
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 SUPPORTED_EXTENSIONS = {'.pdf', '.jpg', '.jpeg', '.png', '.webp', '.xlsx', '.xls', '.csv'}
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 OCR_MIN_TEXT_CHARS = 45
+OCR_TARGET_MIN_WIDTH = 1800
 RAW_TEXT_LIMIT = 20000
-AMOUNT_TOKEN = re.compile(r'[-+]?\s*(?:COP\s*)?\$?\s*\d[\d.,]*', re.IGNORECASE)
-DATE_TOKEN = re.compile(r'(?<!\d)(\d{1,4}[/-]\d{1,2}[/-]\d{1,4})(?!\d)')
+WINDOWS_TESSERACT_CANDIDATES = (
+    r'C:\Program Files\Tesseract-OCR\tesseract.exe',
+    r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
+)
 
 
 class ExtractorError(Exception):
-    """Error de validacion, dependencia o procesamiento para responder por JSON."""
+    """Error de validación, dependencia o procesamiento para responder por JSON."""
 
     def __init__(self, message, status=422):
         super().__init__(message)
         self.status = status
 
 
-def extraer_documento(archivo):
+def extraer_documento(archivo) -> dict:
     """Lee un PDF, imagen, libro Excel o CSV y devuelve campos normalizados."""
     extension = Path(archivo.name or '').suffix.lower()
     if extension not in SUPPORTED_EXTENSIONS:
         raise ExtractorError('Formato no permitido. Usa PDF, JPG, PNG, WEBP, XLSX, XLS o CSV.', 415)
     if archivo.size > MAX_DOCUMENT_BYTES:
-        raise ExtractorError('El archivo supera el limite de 10 MB.', 413)
+        raise ExtractorError('El archivo supera el límite de 10 MB.', 413)
 
     try:
         contenido = archivo.read(MAX_DOCUMENT_BYTES + 1)
@@ -47,9 +62,9 @@ def extraer_documento(archivo):
         except (AttributeError, OSError):
             pass
     if len(contenido) > MAX_DOCUMENT_BYTES:
-        raise ExtractorError('El archivo supera el limite de 10 MB.', 413)
+        raise ExtractorError('El archivo supera el límite de 10 MB.', 413)
     if not contenido:
-        raise ExtractorError('El archivo esta vacio.')
+        raise ExtractorError('El archivo está vacío.')
     _validar_firma(contenido, extension)
 
     items = []
@@ -60,16 +75,15 @@ def extraer_documento(archivo):
     else:
         texto, metodo, items = _extraer_hoja_calculo(contenido, extension)
 
-    datos = _analizar_texto(texto)
+    datos = analizar_factura_dian(texto, items_preextraidos=items or None)
     datos.update({
-        'items': items,
         'metodo_extraccion': metodo,
         'texto_crudo_opcional': texto[:RAW_TEXT_LIMIT],
     })
     return datos
 
 
-def _validar_firma(contenido, extension):
+def _validar_firma(contenido: bytes, extension: str) -> None:
     if extension == '.pdf':
         valido = contenido.startswith(b'%PDF-')
     elif extension == '.xlsx':
@@ -93,10 +107,10 @@ def _validar_firma(contenido, extension):
     else:
         valido = _firma_imagen_valida(contenido, extension)
     if not valido:
-        raise ExtractorError('El contenido del archivo no coincide con su extension.')
+        raise ExtractorError('El contenido del archivo no coincide con su extensión.')
 
 
-def _firma_imagen_valida(contenido, extension):
+def _firma_imagen_valida(contenido: bytes, extension: str) -> bool:
     try:
         from PIL import Image
 
@@ -106,36 +120,55 @@ def _firma_imagen_valida(contenido, extension):
             }
             return imagen.format in formatos.get(extension, set())
     except ImportError as exc:
-        raise ExtractorError('Falta instalar Pillow para leer imagenes.', 503) from exc
+        raise ExtractorError('Falta instalar Pillow para leer imágenes.', 503) from exc
     except Exception:
         return False
 
 
-def _extraer_pdf(contenido):
+def _resolver_tesseract_cmd() -> str:
+    comando = os.environ.get('TESSERACT_CMD') or getattr(settings, 'TESSERACT_CMD', '')
+    if comando:
+        return comando
+    encontrado = shutil.which('tesseract')
+    if encontrado:
+        return encontrado
+    for candidato in WINDOWS_TESSERACT_CANDIDATES:
+        if os.path.exists(candidato):
+            return candidato
+    return ''
+
+
+def _extraer_pdf(contenido: bytes) -> tuple[str, str]:
     try:
-        import fitz
-    except ImportError as exc:
-        raise ExtractorError('Falta instalar PyMuPDF (pymupdf) para leer PDF.', 503) from exc
+        import pymupdf
+    except ImportError:
+        try:
+            import fitz as pymupdf
+        except ImportError as exc:
+            raise ExtractorError('Falta instalar PyMuPDF (pymupdf) para leer PDF.', 503) from exc
 
     try:
-        with fitz.open(stream=contenido, filetype='pdf') as documento:
-            texto = '\n'.join(pagina.get_text('text') or '' for pagina in documento).strip()
+        with pymupdf.open(stream=contenido, filetype='pdf') as documento:
+            # 1. Texto nativo (sort=True preserva el orden visual horizontal/vertical).
+            texto = '\n'.join(pagina.get_text('text', sort=True) or '' for pagina in documento).strip()
             if len(re.sub(r'\s+', '', texto)) >= OCR_MIN_TEXT_CHARS:
                 return texto, 'pdf_texto'
+
+            # 2. Fallback OCR para PDF escaneado o basado en imágenes.
             paginas = []
             for pagina in documento:
-                pixmap = pagina.get_pixmap(matrix=fitz.Matrix(1.8, 1.8), alpha=False)
+                pixmap = pagina.get_pixmap(matrix=pymupdf.Matrix(2.2, 2.2), alpha=False)
                 imagen_bytes = pixmap.tobytes('png')
-                paginas.append(_ocr_bytes(imagen_bytes))
+                paginas.append(_ocr_bytes(imagen_bytes, es_pdf_render=True))
             texto_ocr = '\n'.join(paginas).strip()
             return texto_ocr or texto, 'pdf_ocr'
     except ExtractorError:
         raise
     except Exception as exc:
-        raise ExtractorError('No fue posible leer el PDF. Verifica que no tenga clave y este completo.') from exc
+        raise ExtractorError('No fue posible leer el PDF. Verifica que no tenga clave y esté completo.') from exc
 
 
-def _extraer_imagen(contenido):
+def _extraer_imagen(contenido: bytes) -> tuple[str, str]:
     try:
         return _ocr_bytes(contenido), 'imagen_ocr'
     except ExtractorError:
@@ -144,37 +177,103 @@ def _extraer_imagen(contenido):
         raise ExtractorError('No fue posible procesar la imagen.') from exc
 
 
-def _ocr_bytes(contenido):
+def _estimar_inclinacion(imagen):
+    """Estima ángulo pequeño de inclinación (deskew) mediante varianza de proyección."""
     try:
-        from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+        import numpy as np
+    except ImportError:
+        return 0.0
+
+    # Trabaja sobre una miniatura binarizada para que sea rápido (~ms).
+    mini = imagen.copy()
+    mini.thumbnail((700, 700))
+    arr = np.asarray(mini, dtype=np.uint8)
+    umbral = float(arr.mean()) * 0.9
+    binaria = (arr < umbral).astype(np.float32)
+    if binaria.sum() < 100:
+        return 0.0
+
+    mejor_angulo = 0.0
+    mejor_score = -1.0
+    for angulo in (-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0):
+        rot = mini.rotate(angulo, fillcolor=255)
+        rot_arr = (np.asarray(rot, dtype=np.uint8) < umbral).astype(np.float32)
+        proyeccion = rot_arr.sum(axis=1)
+        score = float(np.var(proyeccion))
+        if score > mejor_score:
+            mejor_score = score
+            mejor_angulo = angulo
+    return mejor_angulo
+
+
+def _preprocesar_para_ocr(original, es_pdf_render: bool = False):
+    """Escala, aplica autocontraste, deskew leve y binarización solo en fotos oscuras/ruidosas."""
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+    imagen = ImageOps.exif_transpose(original).convert('L')
+    imagen = ImageOps.autocontrast(imagen, cutoff=0)
+
+    if not es_pdf_render and imagen.width < OCR_TARGET_MIN_WIDTH:
+        alto = max(1, round(imagen.height * OCR_TARGET_MIN_WIDTH / imagen.width))
+        imagen = imagen.resize((OCR_TARGET_MIN_WIDTH, alto), Image.Resampling.LANCZOS)
+
+    angulo = _estimar_inclinacion(imagen)
+    if abs(angulo) >= 0.5:
+        imagen = imagen.rotate(angulo, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=255)
+
+    # En fotos/escaneos reales (no PDFs renderizados limpiamente), realza contraste y binariza solo si el fondo está oscuro.
+    if not es_pdf_render:
+        imagen = ImageEnhance.Contrast(imagen).enhance(1.25).filter(ImageFilter.SHARPEN)
+        try:
+            import numpy as np
+
+            arr = np.asarray(imagen, dtype=np.uint8)
+            fondo_oscuro = float(np.median(arr)) < 185
+            if fondo_oscuro:
+                umbral = max(100, min(190, int(np.percentile(arr, 70) * 0.85)))
+                imagen = imagen.point(lambda p: 255 if p > umbral else 0, mode='L')
+        except ImportError:
+            pass
+
+    return imagen
+
+
+def _ocr_bytes(contenido: bytes, es_pdf_render: bool = False) -> str:
+    try:
+        from PIL import Image
         import pytesseract
     except ImportError as exc:
         raise ExtractorError('Falta instalar Pillow y pytesseract para ejecutar OCR.', 503) from exc
 
-    comando = os.environ.get('TESSERACT_CMD') or getattr(settings, 'TESSERACT_CMD', '')
+    comando = _resolver_tesseract_cmd()
     if comando:
         pytesseract.pytesseract.tesseract_cmd = comando
+
     try:
         with Image.open(io.BytesIO(contenido)) as original:
-            imagen = ImageOps.exif_transpose(original).convert('L')
-            imagen = ImageOps.autocontrast(imagen)
-            if imagen.width < 1600:
-                alto = max(1, round(imagen.height * 1600 / imagen.width))
-                imagen = imagen.resize((1600, alto), Image.Resampling.LANCZOS)
-            imagen = ImageEnhance.Contrast(imagen).enhance(1.25).filter(ImageFilter.SHARPEN)
-            try:
-                return pytesseract.image_to_string(imagen, lang='spa')
-            except pytesseract.TesseractNotFoundError as exc:
-                raise ExtractorError('No se encontro Tesseract. Configura TESSERACT_CMD en el servidor.', 503) from exc
-            except pytesseract.TesseractError as exc:
-                raise ExtractorError('No se pudo ejecutar OCR en espanol. Verifica el paquete de idioma spa de Tesseract.', 503) from exc
+            imagen = _preprocesar_para_ocr(original, es_pdf_render=es_pdf_render)
+            config = '--oem 3 --psm 6'
+            for lang in ('spa+eng', 'spa'):
+                try:
+                    return pytesseract.image_to_string(imagen, lang=lang, config=config)
+                except pytesseract.TesseractNotFoundError as exc:
+                    raise ExtractorError(
+                        'No se encontró Tesseract. Configura TESSERACT_CMD en el servidor.', 503
+                    ) from exc
+                except pytesseract.TesseractError:
+                    if lang == 'spa':
+                        raise ExtractorError(
+                            'No se pudo ejecutar OCR en español. Verifica el paquete de idioma spa de Tesseract.',
+                            503,
+                        )
+                    continue
     except ExtractorError:
         raise
     except Exception as exc:
         raise ExtractorError('No fue posible abrir la imagen para OCR.') from exc
 
 
-def _extraer_hoja_calculo(contenido, extension):
+def _extraer_hoja_calculo(contenido: bytes, extension: str) -> tuple[str, str, list[dict]]:
     try:
         import pandas as pd
     except ImportError as exc:
@@ -183,9 +282,15 @@ def _extraer_hoja_calculo(contenido, extension):
     try:
         if extension == '.csv':
             try:
-                tabla = pd.read_csv(io.BytesIO(contenido), header=None, dtype=str, sep=None, engine='python', encoding='utf-8-sig')
+                tabla = pd.read_csv(
+                    io.BytesIO(contenido), header=None, dtype=str, sep=None,
+                    engine='python', encoding='utf-8-sig',
+                )
             except UnicodeDecodeError:
-                tabla = pd.read_csv(io.BytesIO(contenido), header=None, dtype=str, sep=None, engine='python', encoding='latin-1')
+                tabla = pd.read_csv(
+                    io.BytesIO(contenido), header=None, dtype=str, sep=None,
+                    engine='python', encoding='latin-1',
+                )
             hojas = {'CSV': tabla}
         else:
             engine = 'openpyxl' if extension == '.xlsx' else 'xlrd'
@@ -194,7 +299,7 @@ def _extraer_hoja_calculo(contenido, extension):
         nombre = 'openpyxl' if extension == '.xlsx' else 'xlrd'
         raise ExtractorError(f'Falta instalar {nombre} para leer este archivo.', 503) from exc
     except Exception as exc:
-        raise ExtractorError('No fue posible leer el libro. Verifica que sea un Excel o CSV valido.') from exc
+        raise ExtractorError('No fue posible leer el libro. Verifica que sea un Excel o CSV válido.') from exc
 
     lineas = []
     items = []
@@ -207,18 +312,24 @@ def _extraer_hoja_calculo(contenido, extension):
     return '\n'.join(lineas), 'excel' if extension != '.csv' else 'csv', items
 
 
-def _limpiar_celda(valor):
+def _limpiar_celda(valor) -> str:
     texto = str(valor or '').strip()
     if texto.endswith('.0') and texto[:-2].isdigit():
         return texto[:-2]
     return texto
 
 
-def _detectar_items_excel(nombre_hoja, filas):
+def _detectar_items_excel(nombre_hoja: str, filas: list[list[str]]) -> list[dict]:
     for indice, fila in enumerate(filas[:20]):
-        encabezados = [_normalizar_etiqueta(celda) for celda in fila]
-        descripcion_idx = next((i for i, valor in enumerate(encabezados) if any(x in valor for x in ('descripcion', 'detalle', 'producto', 'articulo', 'item'))), None)
-        valor_idx = next((i for i, valor in enumerate(encabezados) if any(x in valor for x in ('valor total', 'importe', 'precio total', 'subtotal'))), None)
+        encabezados = [normalizar_etiqueta(celda) for celda in fila]
+        descripcion_idx = next(
+            (i for i, v in enumerate(encabezados) if any(x in v for x in ('descripcion', 'detalle', 'producto', 'articulo', 'item'))),
+            None,
+        )
+        valor_idx = next(
+            (i for i, v in enumerate(encabezados) if any(x in v for x in ('valor total', 'importe', 'precio total', 'subtotal'))),
+            None,
+        )
         if descripcion_idx is None or valor_idx is None:
             continue
         encontrados = []
@@ -226,26 +337,34 @@ def _detectar_items_excel(nombre_hoja, filas):
             descripcion = datos[descripcion_idx] if descripcion_idx < len(datos) else ''
             valor = datos[valor_idx] if valor_idx < len(datos) else ''
             if descripcion and valor:
-                encontrados.append({'hoja': nombre_hoja, 'fila': numero_fila, 'descripcion': descripcion[:250], 'valor': _normalizar_importe(valor)})
+                encontrados.append({
+                    'hoja': nombre_hoja,
+                    'fila': numero_fila,
+                    'descripcion': descripcion[:250],
+                    'valor': normalizar_importe(valor),
+                })
         return encontrados[:100]
     return []
 
 
-def _filas_excel_etiquetadas(filas):
+def _filas_excel_etiquetadas(filas: list[list[str]]) -> list[str]:
     nombres = {
-        'nit': 'NIT', 'numero_factura': 'Numero de factura', 'fecha': 'Fecha',
-        'subtotal': 'Subtotal', 'iva': 'IVA', 'total': 'Total', 'proveedor': 'Razon social',
+        'nit': 'NIT del Emisor', 'numero_factura': 'Número de Factura', 'fecha': 'Fecha de Emisión',
+        'subtotal': 'Subtotal', 'iva': 'IVA', 'total': 'Total factura', 'proveedor': 'Razón Social',
+        'forma_pago': 'Forma de pago',
     }
     for indice, fila in enumerate(filas[:15]):
         columnas = {}
         for columna, encabezado in enumerate(fila):
-            texto = _normalizar_etiqueta(encabezado)
+            texto = normalizar_etiqueta(encabezado)
             if 'nit' in texto:
                 campo = 'nit'
             elif ('factura' in texto or 'documento' in texto) and ('numero' in texto or 'num' in texto or texto.startswith('no ')):
                 campo = 'numero_factura'
             elif 'fecha' in texto or texto == 'date':
                 campo = 'fecha'
+            elif 'forma de pago' in texto or 'medio de pago' in texto:
+                campo = 'forma_pago'
             elif 'subtotal' in texto or 'base gravable' in texto or 'base imponible' in texto:
                 campo = 'subtotal'
             elif texto == 'iva' or texto.startswith('iva '):
@@ -267,301 +386,3 @@ def _filas_excel_etiquetadas(filas):
                     lineas.append(f'{nombres[campo]}: {valor}')
         return lineas
     return []
-
-
-def _analizar_texto(texto):
-    lineas = [linea.strip() for linea in (texto or '').splitlines() if linea.strip()]
-    nit = _extraer_nit(lineas)
-    factura = _extraer_numero_factura(lineas)
-    fecha = _extraer_fecha(lineas)
-    subtotal = _extraer_importe(lineas, (r'subtotal', r'base\s+gravable', r'base\s+imponible'))
-    etiquetas_iva = (r'iva(?:\s+total)?', r'impuesto\s+al\s+valor\s+agregado')
-    tarifa_iva = _extraer_tarifa_impuesto(lineas, etiquetas_iva, 'IVA')
-    iva = _extraer_importe(lineas, etiquetas_iva)
-    if subtotal and tarifa_iva is not None:
-        iva = format((Decimal(subtotal) * Decimal(tarifa_iva) / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP), 'f')
-    total = _extraer_importe(lineas, (r'total\s+a\s+pagar', r'total\s+factura', r'valor\s+total', r'gran\s+total', r'^total\b'))
-    proveedor = _extraer_texto_etiquetado(lineas, r'(?:razon\s+social|nombre\s+(?:del\s+)?emisor|proveedor|emisor)')
-    descripcion = _extraer_descripcion_compra(lineas)
-    forma_pago = _extraer_forma_pago(lineas)
-
-    impuestos_detectados = []
-    for tipo, etiquetas in (
-        ('IVA', etiquetas_iva),
-        ('IMPOCONSUMO', (r'impoconsumo', r'impuesto\s+al\s+consumo')),
-        ('RETEFUENTE', (r'retefuente', r'retencion\s+en\s+la\s+fuente')),
-        ('RETEICA', (r'reteica', r'retencion\s+ica')),
-        ('RETEIVA', (r'reteiva', r'retencion\s+iva')),
-    ):
-        valor = _extraer_importe(lineas, etiquetas)
-        tarifa = _extraer_tarifa_impuesto(lineas, etiquetas, tipo)
-        if subtotal and tarifa is not None:
-            base = Decimal(iva) if tipo == 'RETEIVA' and iva else Decimal(subtotal)
-            valor = format((base * Decimal(tarifa) / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP), 'f')
-        if valor is not None or tarifa is not None:
-            impuesto = {'tipo': tipo}
-            if valor is not None:
-                impuesto['valor'] = valor
-            if tarifa is not None:
-                impuesto['tarifa'] = tarifa
-            impuestos_detectados.append(impuesto)
-
-    impuestos = _impuestos_para_formulario(impuestos_detectados, subtotal, iva)
-    return {
-        'nit': nit,
-        'numero_factura': factura,
-        'proveedor': proveedor,
-        'descripcion': descripcion,
-        'forma_pago': forma_pago,
-        'fecha': fecha,
-        'subtotal': subtotal,
-        'iva': iva,
-        'total': total,
-        'impuestos': impuestos,
-        'impuestos_detectados': impuestos_detectados,
-    }
-
-
-def _extraer_numero_factura(lineas):
-    patrones = (
-        re.compile(r'\b(?:n[uú]mero|nro\.?|no\.?|n[º°])\s*(?:de\s*)?(?:la\s*)?(?:factura|documento|comprobante)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9./\-]{1,})', re.IGNORECASE),
-        re.compile(r'\b(?:factura|documento|comprobante)(?:\s+electr[oó]nica?)?(?:\s+de\s+venta)?\s*(?:n[uú]mero|nro\.?|no\.?|n[º°]|#)?\s*[:#\-]?\s*([A-Z0-9][A-Z0-9./\-]{1,})', re.IGNORECASE),
-    )
-    for linea in lineas:
-        for patron in patrones:
-            match = patron.search(linea)
-            if not match:
-                continue
-            candidato = match.group(1).strip(' .:/-')
-            if candidato and not _normalizar_etiqueta(candidato) in {'electronica', 'electronico', 'venta', 'numero', 'factura', 'documento'}:
-                return candidato[:50]
-    return ''
-
-
-def _extraer_descripcion_compra(lineas):
-    descripcion = _extraer_texto_etiquetado(
-        lineas,
-        r'(?:descripcion(?:\s+(?:(?:del|de la)\s+(?:producto|articulo|bien|servicio|compra)|de lo comprado))?|producto|articulo|detalle\s+(?:de\s+)?(?:productos?|compra|factura))',
-    )
-    if descripcion:
-        normalizada = _normalizar_etiqueta(descripcion)
-        encabezado = re.fullmatch(r'(?:(?:cantidad|cant|unidad|und|precio|valor|codigo|referencia|producto|articulo|descripcion)\s*){1,6}', normalizada)
-        etiqueta_no_producto = re.match(r'^(?:(?:del|de la)\s*)?(?:gasto|pago|factura|documento|compra)\b', normalizada)
-        if not encabezado and not etiqueta_no_producto:
-            return descripcion[:250]
-
-    # En texto de PDF/OCR con encabezado tabular, toma las filas de producto
-    # posteriores al encabezado y corta al comenzar totales o datos fiscales.
-    for indice, linea in enumerate(lineas):
-        normalizada = _normalizar_etiqueta(linea)
-        if not re.search(r'\b(?:descripcion|producto|articulo)\b', normalizada):
-            continue
-        hallazgos = []
-        for fila in lineas[indice + 1:indice + 12]:
-            fila_norm = _normalizar_etiqueta(fila)
-            if re.search(r'\b(?:subtotal|total|iva|nit|fecha|forma de pago|medio de pago|metodo de pago)\b', fila_norm):
-                break
-            if not re.search(r'[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}', fila):
-                continue
-            if re.fullmatch(r'(?i)(?:cant(?:idad)?|und|unidad|valor|precio|codigo|referencia)', fila.strip()):
-                continue
-            hallazgos.append(fila.strip())
-            if len(hallazgos) == 5:
-                break
-        if hallazgos:
-            return '; '.join(hallazgos)[:250]
-    return ''
-
-
-def _extraer_forma_pago(lineas):
-    patrones = (
-        ('efectivo', r'\b(?:efectivo|cash)\b'),
-        ('tarjeta', r'\b(?:tarjeta|debito|credito|visa|mastercard|american express|amex|dat[aá]fono)\b'),
-    )
-    etiquetas_pago = re.compile(r'\b(?:forma|medio|metodo)\s+de\s+pago\b|\bpago\s*[:#]', re.IGNORECASE)
-    for indice, linea in enumerate(lineas):
-        normalizada = _normalizar_etiqueta(linea)
-        contexto = etiquetas_pago.search(normalizada)
-        candidatas = [normalizada]
-        if contexto and not any(re.search(patron, normalizada, re.IGNORECASE) for _, patron in patrones):
-            if indice + 1 < len(lineas):
-                candidatas.append(_normalizar_etiqueta(lineas[indice + 1]))
-        if not contexto and not re.search(r'\b(?:pagado|pago con|cancelado con)\b', normalizada):
-            continue
-        for texto in candidatas:
-            for metodo, patron in patrones:
-                if re.search(patron, texto, re.IGNORECASE):
-                    return metodo
-    return ''
-
-
-def _extraer_nit(lineas):
-    patron = re.compile(r'\bN\s*\.?\s*I\s*\.?\s*T\s*\.?\b\s*[:#\-]?\s*([0-9][0-9. ]{5,17}(?:-\s*\d)?)', re.IGNORECASE)
-    for linea in lineas:
-        match = patron.search(linea)
-        if match:
-            return re.sub(r'\s+', '', match.group(1)).strip('.-')
-    return ''
-
-
-def _extraer_texto_etiquetado(lineas, etiqueta_regex):
-    patron = re.compile(rf'\b{etiqueta_regex}\b\s*[:#\-]?\s*(.+)$', re.IGNORECASE)
-    for linea in lineas:
-        normalizada = _normalizar_etiqueta(linea)
-        match = patron.search(normalizada)
-        if match:
-            valor = re.split(r'\s{2,}|\s\|\s', linea[match.start(1):], maxsplit=1)[0].strip(' :#-')
-            if valor and not AMOUNT_TOKEN.fullmatch(valor):
-                return valor[:150]
-    return ''
-
-
-def _extraer_fecha(lineas):
-    for linea in lineas:
-        if not re.search(r'fecha|date', _normalizar_etiqueta(linea), re.IGNORECASE):
-            continue
-        match = DATE_TOKEN.search(linea)
-        if not match:
-            continue
-        valor = match.group(1).replace('-', '/').split('/')
-        try:
-            if len(valor[0]) == 4:
-                fecha = datetime(int(valor[0]), int(valor[1]), int(valor[2]))
-            else:
-                anio = int(valor[2])
-                if anio < 100:
-                    anio += 2000
-                fecha = datetime(anio, int(valor[1]), int(valor[0]))
-            return fecha.strftime('%Y-%m-%d')
-        except ValueError:
-            continue
-    return ''
-
-
-def _extraer_importe(lineas, etiquetas):
-    patrones = [re.compile(rf'\b{etiqueta}\b', re.IGNORECASE) for etiqueta in etiquetas]
-    for linea in lineas:
-        normalizada = _normalizar_etiqueta(linea)
-        if 'responsabilidad tributaria' in normalizada or not any(patron.search(normalizada) for patron in patrones):
-            continue
-        cantidades = []
-        for match in AMOUNT_TOKEN.finditer(linea):
-            if re.match(r'\s*%', linea[match.end():]):
-                continue
-            cantidades.append(match.group())
-        # En algunas facturas el OCR deja la fila como "IVA 19.159,60 19.00";
-        # el ultimo numero es la tarifa de la columna %, no el valor del impuesto.
-        if len(cantidades) >= 2:
-            ultimo = _normalizar_importe(cantidades[-1])
-            anterior = _normalizar_importe(cantidades[-2])
-            try:
-                if ultimo and anterior and Decimal('0') < Decimal(ultimo) <= Decimal('100') and Decimal(anterior) > Decimal('100'):
-                    cantidades.pop()
-            except InvalidOperation:
-                pass
-        if cantidades:
-            valor = _normalizar_importe(cantidades[-1])
-            if valor:
-                return valor
-    return None
-
-
-def _extraer_tarifa_impuesto(lineas, etiquetas, tipo):
-    tarifas_validas = {
-        'IVA': (Decimal('0'), Decimal('5'), Decimal('19')),
-        'IMPOCONSUMO': (Decimal('4'), Decimal('8'), Decimal('16')),
-        'RETEFUENTE': (Decimal('0.5'), Decimal('1'), Decimal('1.5'), Decimal('2'), Decimal('2.5'), Decimal('3.5'), Decimal('4')),
-        'RETEICA': (),
-        'RETEIVA': (Decimal('15'),),
-    }
-    permitidas = tarifas_validas.get(tipo, ())
-    patrones = [re.compile(rf'\b{etiqueta}\b', re.IGNORECASE) for etiqueta in etiquetas]
-    for indice, linea in enumerate(lineas):
-        normalizada = _normalizar_etiqueta(linea)
-        if 'responsabilidad tributaria' in normalizada or not any(patron.search(normalizada) for patron in patrones):
-            continue
-        contexto = [linea, *lineas[indice + 1:indice + 3]]
-        for texto in contexto:
-            porcentajes = re.findall(r'(?<!\d)(\d{1,2}(?:[.,]\d{1,4})?)\s*%', texto)
-            for porcentaje in porcentajes:
-                try:
-                    tarifa = parse_decimal(porcentaje)
-                except (InvalidOperation, ValueError, TypeError):
-                    continue
-                if (not permitidas and tipo == 'RETEICA' and Decimal('0') < tarifa <= Decimal('100')) or tarifa in permitidas:
-                    return format(tarifa, 'f')
-
-        # La tarifa puede estar bajo una columna cuyo encabezado es "%" y por
-        # eso el OCR la transcribe como 19.00, sin el signo porcentual.
-        tokens = [
-            _normalizar_importe(match.group())
-            for texto in contexto
-            for match in AMOUNT_TOKEN.finditer(texto)
-            if not re.match(r'\s*%', texto[match.end():])
-        ]
-        valores = []
-        for token in tokens:
-            try:
-                valores.append(Decimal(token))
-            except (InvalidOperation, TypeError):
-                continue
-        for posicion in range(len(valores) - 1, 0, -1):
-            posible = valores[posicion]
-            anterior = valores[posicion - 1]
-            if anterior <= Decimal('100') or posible <= 0 or posible > Decimal('100'):
-                continue
-            if (not permitidas and tipo == 'RETEICA') or posible in permitidas:
-                return format(posible, 'f')
-    return None
-
-
-def _normalizar_importe(valor):
-    limpio = re.sub(r'(?i)COP|\$|\s', '', str(valor)).replace('%', '')
-    try:
-        numero = parse_decimal(limpio).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        return format(numero, 'f')
-    except (InvalidOperation, ValueError, TypeError):
-        return None
-
-
-def _normalizar_etiqueta(valor):
-    texto = unicodedata.normalize('NFKD', str(valor)).encode('ascii', 'ignore').decode('ascii').lower()
-    return re.sub(r'[^a-z0-9 ]+', ' ', texto).strip()
-
-
-def _impuestos_para_formulario(detectados, subtotal, iva):
-    if not subtotal:
-        return []
-    base = Decimal(subtotal)
-    if base <= 0:
-        return []
-    tarifas_permitidas = {
-        'IVA': (Decimal('0'), Decimal('5'), Decimal('19')),
-        'IMPOCONSUMO': (Decimal('4'), Decimal('8'), Decimal('16')),
-        'RETEFUENTE': (Decimal('0.5'), Decimal('1'), Decimal('1.5'), Decimal('2'), Decimal('2.5'), Decimal('3.5'), Decimal('4')),
-        'RETEICA': (),
-        'RETEIVA': (Decimal('15'),),
-    }
-    resultado = []
-    for impuesto in detectados:
-        tipo = impuesto['tipo']
-        valor = impuesto.get('valor')
-        tasa_impresa = impuesto.get('tarifa')
-        if not valor and not tasa_impresa:
-            continue
-        monto = Decimal(valor) if valor else None
-        base_impuesto = Decimal(iva) if tipo == 'RETEIVA' and iva else base
-        if base_impuesto <= 0:
-            continue
-        tasa = Decimal(tasa_impresa) if tasa_impresa else (monto * Decimal('100') / base_impuesto).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
-        opciones = tarifas_permitidas.get(tipo, ())
-        if opciones:
-            if tasa not in opciones:
-                coincidencia = next((t for t in opciones if monto is not None and abs((base_impuesto * t / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) - monto) <= Decimal('1.00')), None)
-                if coincidencia is None:
-                    continue
-                tasa = coincidencia
-        elif tipo != 'RETEICA' or tasa <= 0 or tasa > 100:
-            continue
-        resultado.append({'tipo': tipo, 'tarifa': format(tasa, 'f'), 'base': 'iva' if tipo == 'RETEIVA' else 'subtotal'})
-    return resultado[:30]

@@ -33,7 +33,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 
 from .models import (
     Usuario, CentroCosto, ConceptoGasto, PeriodoContable, Consumo, Soporte, FacturaImpuesto,
-    SolicitudExcepcion, Notificacion, LogAuditoria, Configuracion, obtener_config,
+    SolicitudExcepcion, Notificacion, LogAuditoria, Configuracion, AnticipoDeposito, obtener_config,
     ESTADOS_PENDIENTES, ESTADOS_APROBADOS, normalizar_correo_utipec,
 )
 from .reglas_negocio import (
@@ -42,8 +42,14 @@ from .reglas_negocio import (
     calcular_tasa_aprobacion,
     calcular_impuestos_legalizacion,
     asegurar_conceptos_gasto_estandar,
+    calcular_resumen_anticipo,
 )
-from .numeros import parse_decimal
+from .motor_impuestos import (
+    cuantizar_moneda,
+    extraer_campos_modelo,
+    resumir_impuestos_consumo,
+)
+from .numeros import parse_decimal, decimal_para_mostrar
 
 EXTENSIONES_VALIDAS = {'.pdf', '.jpg', '.jpeg', '.png', '.webp', '.xml', '.xlsx', '.xls', '.csv'}
 MAX_TAMANO = 10 * 1024 * 1024  # 10 MB (HU-001)
@@ -232,6 +238,7 @@ def panel_campo(request):
                 'historial': LogAuditoria.objects.filter(usuario=usuario).order_by('-id')[:30],
                 'requiere_excepcion': False,
                 'datos_previos': datos_previos,
+                'resumen_anticipo': calcular_resumen_anticipo(usuario),
             })
 
         fecha_legalizacion_raw = (request.POST.get('fecha_legalizacion') or '').strip()
@@ -372,12 +379,15 @@ def panel_campo(request):
                             centro_costo_id=centro_costo_id or None, fecha_emision=fecha_emision,
                             numero_factura=numero_factura, nit_proveedor=nit_proveedor,
                             nombre_proveedor=nombre_proveedor, descripcion=descripcion, forma_pago=forma_pago,
-                            valor_total=resumen_impuestos['total_factura'],
+                            valor_total=cuantizar_moneda(resumen_impuestos['total_factura']),
                             estado=estado_inicial, es_extemporaneo=marca_extemp
                         )
                         FacturaImpuesto.objects.bulk_create([
-                            FacturaImpuesto(consumo=consumo, **fila) for fila in filas_impuesto
+                            FacturaImpuesto(consumo=consumo, **extraer_campos_modelo(fila))
+                            for fila in filas_impuesto
                         ])
+                    for adv in resumen_impuestos.get('advertencias', ()):
+                        messages.info(request, adv)
                     guardar_soporte_fisico(consumo, archivo)
                     if marca_extemp:
                         SolicitudExcepcion.objects.create(
@@ -385,13 +395,19 @@ def panel_campo(request):
                             justificacion=justificacion, estado='PENDIENTE'
                         )
                     accion_log = 'Consumo guardado' if modo_envio == 'guardar' else 'Consumo registrado'
+                    nota_redondeo = ''
+                    if resumen_impuestos.get('advertencias'):
+                        nota_redondeo = ' · ' + ' | '.join(resumen_impuestos['advertencias'])
                     LogAuditoria.objects.create(
                         usuario=usuario, tabla_afectada='consumos', registro_id=consumo.id,
                         accion=accion_log,
                         detalle=(
                             f"Factura {numero_factura} · {nombre_proveedor} · ${valor_total} · "
-                            f"Subtotal: ${resumen_impuestos['subtotal']} · Total factura: ${resumen_impuestos['total_factura']} · "
-                            f"Neto a pagar: ${resumen_impuestos['neto']}"
+                            f"Subtotal: ${resumen_impuestos['subtotal']} · "
+                            f"Impuestos: ${resumen_impuestos['impuestos']} · "
+                            f"Retenciones: ${resumen_impuestos['retenciones']} · "
+                            f"Total factura: ${resumen_impuestos['total_factura']} · "
+                            f"Neto a pagar: ${resumen_impuestos['neto']}{nota_redondeo}"
                         )
                     )
                     if modo_envio == 'guardar':
@@ -416,7 +432,11 @@ def panel_campo(request):
         'notif_sin_leer': Notificacion.objects.filter(usuario=usuario, leida=False).count(),
         'historial': LogAuditoria.objects.filter(usuario=usuario).order_by('-id')[:30],
         'requiere_excepcion': requiere_excepcion,
-        'datos_previos': datos_previos
+        'datos_previos': datos_previos,
+        'resumen_anticipo': calcular_resumen_anticipo(usuario),
+        'avisos_anticipo_nuevos': Notificacion.objects.filter(
+            usuario=usuario, tipo='ANTICIPO', leida=False
+        ).order_by('-id')[:3],
     })
 
 
@@ -557,6 +577,237 @@ def guardar_soporte_fisico(consumo, archivo):
     )
 
 
+def guardar_comprobante_anticipo(archivo):
+    carpeta = os.path.join(settings.MEDIA_ROOT, 'comprobantes_anticipos')
+    os.makedirs(carpeta, exist_ok=True)
+    fs = FileSystemStorage(location=carpeta)
+    prefijo = secrets.token_hex(4)
+    nombre_limpio = os.path.basename(archivo.name)
+    nombre_guardado = fs.save(f"anticipo_{prefijo}_{nombre_limpio}", archivo)
+    return {
+        'nombre_archivo': nombre_limpio,
+        'extension': os.path.splitext(nombre_limpio)[1].lower().replace('.', ''),
+        'ruta_archivo': 'comprobantes_anticipos/' + nombre_guardado,
+        'tamano_bytes': archivo.size,
+    }
+
+
+@rol_requerido('campo', roles_adicionales=('asistente', 'admin'))
+@xframe_options_sameorigin
+def ver_comprobante_anticipo(request, anticipo_id):
+    """Sirve el comprobante de un anticipo a admin/asistente o al funcionario dueño."""
+    anticipo = get_object_or_404(AnticipoDeposito, id=anticipo_id)
+    if request.usuario.rol_menu == 'campo' and anticipo.usuario_id != request.usuario.id:
+        raise Http404('No tiene permisos para ver este comprobante.')
+    storage = FileSystemStorage(location=settings.MEDIA_ROOT)
+    try:
+        archivo = storage.open(anticipo.ruta_archivo, 'rb')
+    except (FileNotFoundError, OSError):
+        raise Http404('El comprobante del depósito no está disponible.')
+    content_type = mimetypes.guess_type(anticipo.nombre_archivo)[0] or 'application/octet-stream'
+    return FileResponse(
+        archivo,
+        as_attachment=False,
+        filename=os.path.basename(anticipo.nombre_archivo),
+        content_type=content_type,
+    )
+
+
+@rol_requerido('asistente')
+def gestion_anticipos(request):
+    """Permite a admin y asistente registrar avisos de depósito/anticipo con comprobante."""
+    usuario = request.usuario
+    hoy = date.today()
+    datos_previos = {}
+
+    if request.method == 'POST':
+        accion = (request.POST.get('accion') or 'depositar').strip().lower()
+
+        if accion == 'anular':
+            anticipo = get_object_or_404(
+                AnticipoDeposito.objects.select_related('usuario'),
+                id=request.POST.get('anticipo_id'),
+                estado='ACTIVO',
+            )
+            motivo = (request.POST.get('motivo_anulacion') or '').strip()
+            if not motivo:
+                messages.error(request, 'Debes indicar un motivo para anular el anticipo.')
+                return redirect('gestion_anticipos')
+            anticipo.estado = 'ANULADO'
+            anticipo.anulado_por = usuario
+            anticipo.fecha_anulacion = timezone.now()
+            anticipo.motivo_anulacion = motivo
+            anticipo.save(update_fields=['estado', 'anulado_por', 'fecha_anulacion', 'motivo_anulacion'])
+            monto_fmt = decimal_para_mostrar(anticipo.monto)
+            Notificacion.objects.create(
+                usuario=anticipo.usuario,
+                tipo='ANTICIPO',
+                titulo=f"Anticipo #{anticipo.id} anulado (${monto_fmt})",
+                mensaje=(
+                    f"{usuario.nombre_completo} anuló el depósito del "
+                    f"{anticipo.fecha_deposito.strftime('%d/%m/%Y')} por ${monto_fmt}. "
+                    f"Motivo: {motivo}"
+                ),
+            )
+            LogAuditoria.objects.create(
+                usuario=usuario,
+                tabla_afectada='anticipos_depositos',
+                registro_id=anticipo.id,
+                accion='ANTICIPO_ANULADO',
+                detalle=f"Anticipo #{anticipo.id} de {anticipo.usuario.nombre_completo} por ${monto_fmt} anulado. Motivo: {motivo}",
+            )
+            messages.success(request, f"Anticipo #{anticipo.id} anulado correctamente.")
+            return redirect('gestion_anticipos')
+
+        # Registrar nuevo depósito / aviso de anticipo
+        destino_id = (request.POST.get('usuario_id') or '').strip()
+        fecha_raw = (request.POST.get('fecha_deposito') or '').strip()
+        monto_raw = (request.POST.get('monto') or '').strip()
+        referencia = (request.POST.get('referencia') or '').strip()[:150]
+        observacion = (request.POST.get('observacion') or '').strip()
+        archivo = request.FILES.get('archivo')
+
+        destino = Usuario.objects.filter(id=destino_id, rol='campo', activo=True).first() if destino_id.isdigit() else None
+        try:
+            fecha_deposito = date.fromisoformat(fecha_raw)
+        except ValueError:
+            fecha_deposito = None
+        try:
+            monto_decimal = parse_decimal(monto_raw).quantize(Decimal('0.01'))
+            monto_valido = monto_decimal > 0
+        except (InvalidOperation, TypeError):
+            monto_decimal = None
+            monto_valido = False
+
+        error = None
+        if not destino:
+            error = 'Selecciona un funcionario activo válido.'
+        elif not fecha_deposito:
+            error = 'Ingresa una fecha de depósito válida.'
+        elif fecha_deposito > hoy:
+            error = 'La fecha del depósito no puede ser posterior al día de hoy.'
+        elif not monto_valido:
+            error = 'El monto a depositar debe ser un número mayor que cero.'
+        elif not archivo:
+            error = 'Adjunta el comprobante del depósito.'
+        else:
+            ext = os.path.splitext(archivo.name)[1].lower()
+            if ext not in EXTENSIONES_VALIDAS or archivo.size > MAX_TAMANO or archivo.size == 0:
+                error = 'Comprobante inválido: solo PDF, JPG, PNG, WEBP, Excel/CSV o XML de máximo 10 MB.'
+
+        if error:
+            messages.error(request, error)
+            datos_previos = request.POST
+        else:
+            periodo = obtener_o_crear_periodo(fecha_deposito)
+            info_archivo = guardar_comprobante_anticipo(archivo)
+            monto_fmt = decimal_para_mostrar(monto_decimal)
+            with transaction.atomic():
+                anticipo = AnticipoDeposito.objects.create(
+                    usuario=destino,
+                    registrado_por=usuario,
+                    periodo=periodo,
+                    fecha_deposito=fecha_deposito,
+                    monto=monto_decimal,
+                    referencia=referencia or None,
+                    observacion=observacion or None,
+                    **info_archivo,
+                )
+                resumen_actual = calcular_resumen_anticipo(destino)
+                partes_msg = [
+                    f"Se registró un depósito por ${monto_fmt} con fecha {fecha_deposito.strftime('%d/%m/%Y')}",
+                    f"realizado por {usuario.nombre_completo}.",
+                ]
+                if referencia:
+                    partes_msg.append(f"Referencia: {referencia}.")
+                if observacion:
+                    partes_msg.append(f"Aviso: {observacion}")
+                partes_msg.append(
+                    f"Total anticipo recibido actual: ${decimal_para_mostrar(resumen_actual['total_anticipo_recibido'])}."
+                )
+                Notificacion.objects.create(
+                    usuario=destino,
+                    tipo='ANTICIPO',
+                    titulo=f"Nuevo anticipo depositado: ${monto_fmt}",
+                    mensaje=' '.join(partes_msg),
+                )
+                LogAuditoria.objects.create(
+                    usuario=usuario,
+                    tabla_afectada='anticipos_depositos',
+                    registro_id=anticipo.id,
+                    accion='ANTICIPO_DEPOSITADO',
+                    detalle=(
+                        f"Depósito #{anticipo.id} a {destino.nombre_completo} · ${monto_fmt} · "
+                        f"Fecha: {fecha_deposito.isoformat()} · Comprobante: {info_archivo['nombre_archivo']}"
+                    ),
+                )
+            messages.success(
+                request,
+                f"Aviso de depósito #{anticipo.id} registrado para {destino.nombre_completo} por ${monto_fmt}.",
+            )
+            return redirect('gestion_anticipos')
+
+    funcionarios = list(Usuario.objects.filter(rol='campo', activo=True).order_by('nombre_completo'))
+    resumenes_funcionarios = {}
+    total_depositado_mes = Decimal('0.00')
+    funcionarios_con_saldo = 0
+    saldo_total_por_legalizar = Decimal('0.00')
+
+    for f in funcionarios:
+        res = calcular_resumen_anticipo(f, hoy)
+        resumenes_funcionarios[str(f.id)] = {
+            'nombre': f.nombre_completo,
+            'saldo_anterior': decimal_para_mostrar(res['saldo_efectivo_anterior']),
+            'anticipos_mes': decimal_para_mostrar(res['anticipos_mes_actual']),
+            'total_anticipo': decimal_para_mostrar(res['total_anticipo_recibido']),
+            'consumos_mes': decimal_para_mostrar(res['consumos_mes_actual']),
+            'disponible': decimal_para_mostrar(res['saldo_disponible_actual']),
+            'depositos_anteriores': decimal_para_mostrar(res['depositos_anteriores']),
+            'consumos_anteriores': decimal_para_mostrar(res['consumos_anteriores']),
+        }
+        total_depositado_mes += res['anticipos_mes_actual']
+        if res['saldo_disponible_actual'] > 0:
+            funcionarios_con_saldo += 1
+            saldo_total_por_legalizar += res['saldo_disponible_actual']
+
+    anticipos_qs = (
+        AnticipoDeposito.objects.select_related('usuario', 'registrado_por', 'anulado_por')
+        .order_by('-fecha_deposito', '-id')
+    )
+    usuario_filtro = (request.GET.get('usuario') or '').strip()
+    mes_filtro = (request.GET.get('mes') or '').strip()
+    estado_filtro = (request.GET.get('estado') or '').strip().upper()
+    if usuario_filtro.isdigit():
+        anticipos_qs = anticipos_qs.filter(usuario_id=int(usuario_filtro))
+    if mes_filtro and len(mes_filtro) == 7 and '-' in mes_filtro:
+        anio_s, mes_s = mes_filtro.split('-', 1)
+        if anio_s.isdigit() and mes_s.isdigit():
+            anticipos_qs = anticipos_qs.filter(fecha_deposito__year=int(anio_s), fecha_deposito__month=int(mes_s))
+    if estado_filtro in {'ACTIVO', 'ANULADO'}:
+        anticipos_qs = anticipos_qs.filter(estado=estado_filtro)
+
+    cantidad_depositos_mes = AnticipoDeposito.objects.filter(
+        estado='ACTIVO', fecha_deposito__year=hoy.year, fecha_deposito__month=hoy.month
+    ).count()
+
+    return render(request, 'contabilidad/anticipos.html', {
+        'usuario': usuario,
+        'funcionarios': funcionarios,
+        'todos_funcionarios': Usuario.objects.filter(rol='campo').order_by('nombre_completo'),
+        'resumenes_json': json.dumps(resumenes_funcionarios, ensure_ascii=False),
+        'anticipos': anticipos_qs[:100],
+        'total_depositado_mes': total_depositado_mes,
+        'cantidad_depositos_mes': cantidad_depositos_mes,
+        'funcionarios_con_saldo': funcionarios_con_saldo,
+        'saldo_total_por_legalizar': saldo_total_por_legalizar,
+        'fecha_hoy': hoy.isoformat(),
+        'usuario_filtro': usuario_filtro,
+        'mes_filtro': mes_filtro,
+        'estado_filtro': estado_filtro,
+        'datos_previos': datos_previos,
+    })
+
+
 @rol_requerido('asistente')
 @xframe_options_sameorigin
 def ver_soporte_inline(request, soporte_id):
@@ -638,7 +889,7 @@ def panel_contabilidad(request):
 
         if valor_raw:
             try:
-                consumo.valor_total = parse_decimal(valor_raw)
+                consumo.valor_total = cuantizar_moneda(valor_raw)
             except InvalidOperation:
                 messages.error(request, "El valor total no es un número decimal válido.")
                 return redirect('panel_contabilidad')
@@ -687,7 +938,7 @@ def panel_contabilidad(request):
 
     # Filtros de bandeja (Figma Asistente)
     consumos = (Consumo.objects.select_related('usuario', 'concepto', 'centro_costo')
-                .prefetch_related('soportes').order_by('-id'))
+                .prefetch_related('soportes', 'impuestos').order_by('-id'))
     estado_filtro = request.GET.get('estado', '')
     usuario_filtro = request.GET.get('usuario', '')
     concepto_filtro = request.GET.get('concepto', '')
@@ -722,6 +973,16 @@ def panel_contabilidad(request):
             for soporte in consumo.soportes.all()
             if soporte.estado_archivo == 'ACTIVO'
         ], ensure_ascii=False)
+        res_fiscal = resumir_impuestos_consumo(consumo)
+        consumo.resumen_fiscal_json = json.dumps({
+            'subtotal': format(res_fiscal['subtotal'], 'f'),
+            'impuestos': format(res_fiscal['impuestos'], 'f'),
+            'retenciones': format(res_fiscal['retenciones'], 'f'),
+            'total_factura': format(res_fiscal['total_factura'], 'f'),
+            'neto': format(res_fiscal['neto'], 'f'),
+            'cuadra': res_fiscal['cuadra'],
+            'detalle': res_fiscal['detalle'],
+        }, ensure_ascii=False)
 
     resumen_estados = {
         'pendientes': consumos.filter(estado__in=ESTADOS_PENDIENTES).count(),
@@ -780,6 +1041,7 @@ def exportar_helisa(request):
             estado__in=ESTADOS_APROBADOS,
             concepto__isnull=False, centro_costo__isnull=False)
         .select_related('concepto', 'centro_costo')
+        .prefetch_related('impuestos')
         .order_by('-fecha_emision', '-id')
     )
     if request.method == 'POST':
@@ -800,11 +1062,16 @@ def exportar_helisa(request):
     encabezados = [
         'Tipo registro', 'Fecha', 'Número documento', 'NIT', 'Beneficiario',
         'Cuenta Helisa', 'Centro de costo', 'Concepto', 'Valor', 'ID consumo',
+        'Subtotal', 'Impuestos (+)', 'Retenciones (-)', 'Neto a pagar',
     ]
     try:
         wb = openpyxl.load_workbook(ruta_plantilla)
         if 'Carga_Helisa' in wb.sheetnames:
             ws = wb['Carga_Helisa']
+            # Asegura encabezados fiscales adicionales sin alterar columnas 1..10 existentes.
+            for idx_col, titulo in enumerate(encabezados[10:], start=11):
+                if not ws.cell(row=1, column=idx_col).value:
+                    ws.cell(row=1, column=idx_col, value=titulo)
         else:
             ws = wb.create_sheet('Carga_Helisa')
             ws.append(encabezados)
@@ -816,7 +1083,7 @@ def exportar_helisa(request):
 
     fila = 2  # Ajusta si tu plantilla tiene título/logo antes de los datos
     for c in lista_aprobados:
-        valor = c.valor_total or Decimal('0.00')
+        res_fiscal = resumir_impuestos_consumo(c)
         ws.cell(row=fila, column=1, value='LEG')
         ws.cell(row=fila, column=2, value=c.fecha_emision.strftime('%Y-%m-%d') if c.fecha_emision else '')
         ws.cell(row=fila, column=3, value=(c.numero_factura or '').strip())
@@ -825,8 +1092,12 @@ def exportar_helisa(request):
         ws.cell(row=fila, column=6, value=getattr(c.concepto, 'cuenta_helisa', '') or '')
         ws.cell(row=fila, column=7, value=getattr(c.centro_costo, 'codigo', '') or '')
         ws.cell(row=fila, column=8, value=getattr(c.concepto, 'nombre', '') or '')
-        ws.cell(row=fila, column=9, value=valor)
+        ws.cell(row=fila, column=9, value=res_fiscal['total_factura'])
         ws.cell(row=fila, column=10, value=c.id)
+        ws.cell(row=fila, column=11, value=res_fiscal['subtotal'])
+        ws.cell(row=fila, column=12, value=res_fiscal['impuestos'])
+        ws.cell(row=fila, column=13, value=res_fiscal['retenciones'])
+        ws.cell(row=fila, column=14, value=res_fiscal['neto'])
         fila += 1
 
     ahora = timezone.now()
@@ -957,6 +1228,70 @@ def panel_admin(request):
             )
             messages.success(request, f"Estado de {u_target.nombre_completo} actualizado.")
 
+        elif tipo_form == 'crear_periodo':
+            anio_raw = (request.POST.get('anio') or '').strip()
+            mes_raw = (request.POST.get('mes') or '').strip()
+            ini_raw = (request.POST.get('fecha_inicio') or '').strip()
+            fin_raw = (request.POST.get('fecha_fin') or '').strip()
+            estado_p = (request.POST.get('estado_periodo') or 'ABIERTO').strip().upper()
+            if estado_p not in {'ABIERTO', 'EN_CIERRE', 'CERRADO'}:
+                estado_p = 'ABIERTO'
+            try:
+                anio_i = int(anio_raw)
+                mes_i = int(mes_raw)
+                f_ini = date.fromisoformat(ini_raw)
+                f_fin = date.fromisoformat(fin_raw)
+            except (TypeError, ValueError):
+                messages.error(request, 'Ingresa año, mes y fechas de carga válidos.')
+                return redirect(f"{reverse('panel_admin')}?seccion=excepciones")
+            if not (2000 <= anio_i <= 2100) or not (1 <= mes_i <= 12):
+                messages.error(request, 'El año o el mes están fuera de rango.')
+                return redirect(f"{reverse('panel_admin')}?seccion=excepciones")
+            if f_fin < f_ini:
+                messages.error(request, 'La fecha de cierre no puede ser anterior a la fecha de inicio.')
+                return redirect(f"{reverse('panel_admin')}?seccion=excepciones")
+            p, creado = PeriodoContable.objects.update_or_create(
+                anio=anio_i,
+                mes=mes_i,
+                defaults={
+                    'fecha_inicio': f_ini,
+                    'fecha_fin': f_fin,
+                    'estado': estado_p,
+                },
+            )
+            LogAuditoria.objects.create(
+                usuario=usuario,
+                tabla_afectada='periodos_contables',
+                registro_id=p.id,
+                accion='CONFIG_PERIODO_CARGA',
+                detalle=(
+                    f"{'Creado' if creado else 'Actualizado'} periodo {anio_i}-{mes_i:02d} "
+                    f"({f_ini.strftime('%d/%m/%Y')} – {f_fin.strftime('%d/%m/%Y')}) -> {estado_p}"
+                ),
+            )
+            messages.success(
+                request,
+                f"Fecha de carga {'creada' if creado else 'actualizada'} para {anio_i}-{mes_i:02d} ({estado_p}).",
+            )
+            return redirect(f"{reverse('panel_admin')}?seccion=excepciones")
+
+        elif tipo_form == 'toggle_periodo':
+            p = get_object_or_404(PeriodoContable, id=request.POST.get('periodo_id'))
+            p.estado = 'CERRADO' if p.estado == 'ABIERTO' else 'ABIERTO'
+            p.save(update_fields=['estado'])
+            LogAuditoria.objects.create(
+                usuario=usuario,
+                tabla_afectada='periodos_contables',
+                registro_id=p.id,
+                accion='CAMBIO_PERIODO',
+                detalle=f"Periodo {p.anio}-{p.mes:02d} {'habilitado' if p.estado == 'ABIERTO' else 'deshabilitado'} ({p.estado})",
+            )
+            messages.success(
+                request,
+                f"Mes {p.anio}-{p.mes:02d} {'habilitado' if p.estado == 'ABIERTO' else 'deshabilitado'} correctamente.",
+            )
+            return redirect(f"{reverse('panel_admin')}?seccion=excepciones")
+
         elif tipo_form == 'periodo_cierre':
             p = get_object_or_404(PeriodoContable, id=request.POST.get('periodo_id'))
             p.estado = request.POST.get('estado_periodo')
@@ -1021,9 +1356,24 @@ def panel_admin(request):
              .annotate(n=Count('id')).order_by('m'))
     serie = [s for s in serie if s['m']][-12:]
 
+    hoy = date.today()
+    import calendar as _cal
+    hoy_inicio_mes = date(hoy.year, hoy.month, 1).isoformat()
+    hoy_fin_mes = date(hoy.year, hoy.month, _cal.monthrange(hoy.year, hoy.month)[1]).isoformat()
+    meses_choices = [
+        (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
+        (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
+        (9, 'Septiembre'), (10, 'Octubre'), (11, 'Noviembre'), (12, 'Diciembre'),
+    ]
+
     return render(request, 'contabilidad/admin_panel.html', {
         'usuario': usuario,
         'seccion_inicial': seccion_inicial,
+        'hoy_anio': hoy.year,
+        'hoy_mes': hoy.month,
+        'hoy_inicio_mes': hoy_inicio_mes,
+        'hoy_fin_mes': hoy_fin_mes,
+        'meses_choices': meses_choices,
         'total_cargas': consumos_qs.count(),
         'cargas_pendientes': consumos_qs.filter(estado__in=ESTADOS_PENDIENTES).count(),
         'cargas_extemporaneas': consumos_qs.filter(es_extemporaneo=True).count(),

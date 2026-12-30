@@ -5,7 +5,17 @@
 
 {% block extra_css %}
 <style>
-.impuestos-editor{margin-top:20px;padding:18px;border:1px solid var(--line);border-radius:14px;background:#f9fbfd}.impuestos-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.impuestos-heading h3{margin:0 0 4px}.impuestos-heading small,.impuesto-row label{color:var(--slate)}.impuesto-row{display:grid;grid-template-columns:1.1fr .8fr 1fr .55fr 1fr auto;gap:10px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}.impuesto-row label{display:grid;gap:5px;font-size:12px}.impuesto-row input,.impuesto-row select{min-width:0;width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink)}.impuesto-row input[readonly]{background:#eef2f6}.impuesto-row .tax-custom[hidden]{display:none}.resumen-impuestos{margin:16px 0 0 auto;max-width:420px}.resumen-impuestos div{display:flex;justify-content:space-between;gap:20px;padding:7px 0;border-bottom:1px solid var(--line)}.resumen-impuestos dt{color:var(--slate)}.resumen-impuestos dd{margin:0;font-weight:700;color:var(--ink)}.resumen-impuestos .neto{border:0;font-size:1.08rem}.resumen-impuestos .neto dd{color:#087e67}@media(max-width:760px){.impuesto-row{grid-template-columns:1fr 1fr}.impuesto-row .tax-remove{justify-self:start}.impuestos-heading{align-items:flex-start;flex-direction:column}}
+.anticipos-resumen-box{margin:0 0 18px;padding:14px 16px;border:1px solid #BFE6F7;border-radius:12px;background:#F5FBFF}
+.anticipos-lista{margin-top:12px;display:grid;gap:8px}
+.anticipo-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:12.5px}
+.anticipo-item-info strong{color:var(--navy)}
+.anticipo-item-info small{display:block;color:var(--muted)}
+.anticipo-item-monto{font-family:var(--f-head);font-weight:700;color:#087e67}
+.anticipo-banner{margin:0 0 16px;padding:12px 16px;border:1px solid #8CD5F0;border-left:4px solid var(--sky);border-radius:10px;background:#EBF8FE;color:#0E4E6E;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.anticipo-banner strong{display:block;color:var(--navy)}
+.comprobante-preview-frame{width:100%;height:70vh;border:1px solid var(--line);border-radius:8px;background:#eef2f7}
+.comprobante-preview-img{max-width:100%;max-height:70vh;display:block;margin:0 auto;border-radius:8px}
+.impuestos-editor{margin-top:20px;padding:18px;border:1px solid var(--line);border-radius:14px;background:#f9fbfd}.impuestos-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.impuestos-heading h3{margin:0 0 4px}.impuestos-heading small,.impuesto-row label{color:var(--slate)}.impuesto-row{display:grid;grid-template-columns:1.1fr .8fr 1fr .55fr 1fr auto;gap:10px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}.impuesto-row label{display:grid;gap:5px;font-size:12px}.impuesto-row input,.impuesto-row select{min-width:0;width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink)}.impuesto-row input[readonly]{background:#eef2f6}.impuesto-row .tax-note{grid-column:1/-1;color:#0B6488;font-size:11.5px;margin-top:-2px}.impuesto-row .tax-note[hidden]{display:none}.impuesto-row .tax-custom[hidden]{display:none}.resumen-impuestos{margin:16px 0 0 auto;max-width:420px}.resumen-impuestos div{display:flex;justify-content:space-between;gap:20px;padding:7px 0;border-bottom:1px solid var(--line)}.resumen-impuestos dt{color:var(--slate)}.resumen-impuestos dd{margin:0;font-weight:700;color:var(--ink)}.resumen-impuestos .neto{border:0;font-size:1.08rem}.resumen-impuestos .neto dd{color:#087e67}@media(max-width:760px){.impuesto-row{grid-template-columns:1fr 1fr}.impuesto-row .tax-remove{justify-self:start}.impuestos-heading{align-items:flex-start;flex-direction:column}}
 </style>
 {% endblock %}
 
@@ -17,6 +27,16 @@
     <h1>Bienvenido, {{ usuario.nombre }}</h1>
     <p>Registra tus consumos y carga tus soportes</p>
   </div>
+
+  {% if avisos_anticipo_nuevos %}
+  <div class="anticipo-banner" role="status">
+    <div>
+      <strong>Tienes {{ avisos_anticipo_nuevos|length }} aviso(s) nuevo(s) de depósito de anticipo</strong>
+      <span>{{ avisos_anticipo_nuevos.0.titulo }} · {{ avisos_anticipo_nuevos.0.mensaje }}</span>
+    </div>
+    <a href="#anticipos-recibidos" class="btn btn-sky" style="white-space:nowrap">Ver anticipos</a>
+  </div>
+  {% endif %}
 
   <div class="kpi-grid">
     <div class="kpi kpi--pendiente"><span>Pendientes</span><strong>{{ total_pendientes }}</strong><a href="{% url 'mis_consumos' %}">consumos</a></div>
@@ -70,12 +90,46 @@
       <div class="field"><label for="f-fecha-legalizacion">Fecha legalización del anticipo *</label><input id="f-fecha-legalizacion" name="fecha_legalizacion" type="date" value="{{ datos_previos.fecha_legalizacion }}" required></div>
     </div>
 
-    <p class="sub-sky form-subtitle">Anticipos recibidos</p>
-    <div class="form-grid">
-      <div class="field"><label for="f-saldo-anterior">Saldo en efectivo mes anterior</label><input id="f-saldo-anterior" name="saldo_efectivo_anterior" type="number" min="0" step="0.01" value="{{ datos_previos.saldo_efectivo_anterior }}"></div>
-      <div class="field"><label for="f-compras">Compras</label><input id="f-compras" name="compras_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.compras_anticipo }}"></div>
-      <div class="field"><label for="f-retiro">Retiro</label><input id="f-retiro" name="retiro_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.retiro_anticipo }}"></div>
-      <div class="field"><label for="f-total-anticipo">Total anticipo recibido</label><input id="f-total-anticipo" name="total_anticipo" type="number" min="0" step="0.01" value="{{ datos_previos.total_anticipo }}"></div>
+    <p class="sub-sky form-subtitle" id="anticipos-recibidos">Anticipos recibidos</p>
+    <div class="anticipos-resumen-box">
+      <div class="form-grid">
+        <div class="field calculated-field">
+          <label for="f-saldo-anterior">Saldo en efectivo mes anterior <small>Automático</small></label>
+          <input id="f-saldo-anterior" name="saldo_efectivo_anterior" type="text" value="${{ resumen_anticipo.saldo_efectivo_anterior|numero_localizado }}" readonly>
+          <small class="calculation-help">Depósitos anteriores (${{ resumen_anticipo.depositos_anteriores|numero_localizado }}) − consumos anteriores (${{ resumen_anticipo.consumos_anteriores|numero_localizado }}).</small>
+        </div>
+        <div class="field calculated-field">
+          <label for="f-total-anticipo">Total anticipo recibido <small>Automático</small></label>
+          <input id="f-total-anticipo" name="total_anticipo" type="text" value="${{ resumen_anticipo.total_anticipo_recibido|numero_localizado }}" readonly>
+          <small class="calculation-help">Anticipos depositados este mes (${{ resumen_anticipo.anticipos_mes_actual|numero_localizado }}) + saldo mes anterior (${{ resumen_anticipo.saldo_efectivo_anterior|numero_localizado }}).</small>
+        </div>
+      </div>
+
+      {% if resumen_anticipo.anticipos_mes %}
+      <div class="anticipos-lista">
+        {% for dep in resumen_anticipo.anticipos_mes %}
+        <div class="anticipo-item">
+          <div class="anticipo-item-info">
+            <strong>{{ dep.referencia|default:"Depósito de anticipo" }} · {{ dep.fecha_deposito|date:"d/m/Y" }}</strong>
+            <small>Registrado por {{ dep.registrado_por.nombre_completo }}{% if dep.observacion %} · {{ dep.observacion }}{% endif %}</small>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="anticipo-item-monto">+${{ dep.monto|numero_localizado }}</span>
+            <button type="button" class="btn btn-outline" style="padding:4px 10px"
+              data-ver-comprobante-campo
+              data-url="{{ dep.url_comprobante }}"
+              data-nombre="{{ dep.nombre_archivo }}"
+              data-ext="{{ dep.extension|lower }}"
+              data-titulo="Comprobante anticipo #{{ dep.id }}">
+              Ver comprobante
+            </button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <small class="calculation-help" style="margin-top:10px">No tienes depósitos registrados en este mes todavía. Cuando el administrador o asistente contable registre un aviso de depósito, se reflejará automáticamente aquí.</small>
+      {% endif %}
     </div>
 
     <p class="sub-sky form-subtitle">Detalle de la legalización</p>
@@ -260,6 +314,43 @@
     </form>
   </div>
 </div>
+<div class="modal" id="modal-comprobante-campo" role="dialog" aria-modal="true" aria-labelledby="t-comp-campo">
+  <div class="modal-box" style="width:min(860px,96vw)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+      <h3 id="t-comp-campo">Comprobante de depósito</h3>
+      <div style="display:flex;gap:8px">
+        <a id="comp-campo-open" href="#" target="_blank" rel="noopener" class="btn btn-outline">Abrir en pestaña</a>
+        <button type="button" class="btn btn-ghost" data-modal-close>Cerrar</button>
+      </div>
+    </div>
+    <div id="comp-campo-body" style="text-align:center"></div>
+  </div>
+</div>
 {% endblock %}
 
-{% block extra_js %}<script src="{% static 'contabilidad/js/campo_actions.js' %}?v=20261229-required-invoice-v3"></script>{% endblock %}
+{% block extra_js %}<script src="{% static 'contabilidad/js/campo_actions.js' %}?v=20261230-tax-ceil-v7"></script>
+<script>
+document.querySelectorAll('[data-ver-comprobante-campo]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const { url, ext, titulo, nombre } = btn.dataset;
+    document.getElementById('t-comp-campo').textContent = titulo || 'Comprobante';
+    document.getElementById('comp-campo-open').href = url;
+    const body = document.getElementById('comp-campo-body');
+    body.replaceChildren();
+    if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+      const img = document.createElement('img');
+      img.src = url; img.alt = nombre; img.className = 'comprobante-preview-img';
+      body.appendChild(img);
+    } else if (ext === 'pdf') {
+      const iframe = document.createElement('iframe');
+      iframe.src = url; iframe.title = nombre; iframe.className = 'comprobante-preview-frame';
+      body.appendChild(iframe);
+    } else {
+      const p = document.createElement('p');
+      p.textContent = 'Archivo adjunto: ' + nombre + '. Haz clic en "Abrir en pestaña" para descargarlo.';
+      body.appendChild(p);
+    }
+    window.UTIPEC?.openModal('modal-comprobante-campo');
+  });
+});
+</script>{% endblock %}
